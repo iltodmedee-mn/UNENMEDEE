@@ -1,14 +1,15 @@
 import Link from "next/link";
 
 import { archiveShortLabel } from "@/lib/archive";
-import { getArchiveDays } from "@/lib/queries";
+import { ARCHIVE_LINK_DAYS } from "@/lib/queries";
 
 /**
  * "Өмнөх өдрүүдийн мэдээ": plain server-rendered links to the last days' archives under a feed,
  * so stories that left the first 20 rows stay reachable without JavaScript (crawlers included).
+ * The days come with the list's snapshot (audit 15), never from a clock of their own.
  */
-export async function ArchiveLinks({ days = 7 }: { days?: number }) {
-  const list = (await getArchiveDays(days + 1)).slice(0, days);
+export function ArchiveLinks({ days }: { days: { date: string; stories: number }[] }) {
+  const list = days.slice(0, ARCHIVE_LINK_DAYS);
   if (list.length === 0) return null;
   return (
     <nav aria-labelledby="archive-links" className="cv-auto flex flex-col gap-2 border-t border-line pt-4">

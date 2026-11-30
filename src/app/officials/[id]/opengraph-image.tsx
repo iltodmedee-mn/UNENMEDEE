@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { formatMntShort } from "@/lib/format";
 import { OG_SIZE, ogImage } from "@/lib/og";
 import { suspectUnitYears } from "@/lib/officials/flags";
-import { getPolitician } from "@/lib/queries";
+import { getPoliticianCard } from "@/lib/queries";
 import { parseRouteId } from "@/lib/site";
 
 export const alt = "УИХ-ын гишүүний хөрөнгө, орлогын мэдүүлэг · ИЛ ТОД МЭДЭЭ";
@@ -37,7 +37,7 @@ async function officialPhoto(url: string | null): Promise<string | null> {
 
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const id = parseRouteId((await params).id);
-  const data = id ? await getPolitician(id) : null;
+  const data = id ? await getPoliticianCard(id) : null;
   // An unknown id is a 404, not a fresh render: made-up ids must not cost a render each.
   if (!data) notFound();
   const p = data.politician;

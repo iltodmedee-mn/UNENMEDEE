@@ -24,15 +24,14 @@ async function main() {
   const also = values.also ? values.also.split(",").map((t) => t.trim()).filter(Boolean) : [];
   // A purge that failed (the site answered an error, or did not answer) is asked again by the next
   // run: without this the changed pages kept their old list for up to a day.
-  // "clusters" only when a cluster changed: purged every run, it expired every clustered article
-  // and cluster page 48 times a day (Nov 2026 audit P-1).
-  // A failed lookup purges "clusters" anyway (and remembers nothing): the snapshot hashes are
+  // Clusters only when one changed, and then only that one's pages (`cluster-<id>`; audits P-1, 14).
+  // A failed lookup purges every cluster page (and remembers nothing): the snapshot hashes are
   // already stored, so leaving before the purge would keep the old lists for a day.
   const clusters = await clustersChangedSince().catch((err: unknown) => {
     console.log(`::warning::cluster state not read, purging clusters anyway: ${errorLine(err)}`);
-    return { changed: true, state: null as string | null };
+    return { changed: true, state: null as string | null, tags: ["clusters", "cluster-pages"] };
   });
-  const tags = [...changed, ...(clusters.changed ? ["clusters"] : []), ...also];
+  const tags = [...changed, ...clusters.tags, ...also];
   if (!tags.length) return console.log("🗂 nothing to purge.");
   const purged = await requestPurge(tags).catch((err: unknown) => {
     console.log(`::warning::cache purge failed: ${errorLine(err)}`);

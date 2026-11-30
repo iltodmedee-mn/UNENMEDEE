@@ -15,9 +15,9 @@ import { SNAPSHOT_TAG } from "@/lib/snapshots";
  */
 export const NONCE_KEY = "revalidate_nonce";
 export const NONCE_TTL_MS = 5 * 60_000;
-export const PURGE_TAGS = ["feed", "digests", "clusters", "articles"] as const;
+export const PURGE_TAGS = ["feed", "digests", "clusters", "cluster-pages", "articles", "tenders"] as const;
 export type PurgeTag = (typeof PURGE_TAGS)[number];
-export const RUN_TAGS: PurgeTag[] = ["feed", "digests", "clusters"];
+export const RUN_TAGS: PurgeTag[] = ["feed", "digests", "clusters", "cluster-pages"];
 
 /** The stored value: `<nonce>|<ISO time>`. */
 export const nonceValue = (nonce: string, at: Date) => `${nonce}|${at.toISOString()}`;
@@ -38,9 +38,12 @@ export const MAX_TAGS = 64;
 /** One stored indicator's tag (getIndicator in queries.ts): a sync that rewrote that row may purge it. */
 export const INDICATOR_TAG = /^indicator-[a-z0-9_]{1,40}$/;
 
+/** One cluster's page tag (getCluster): a run purges only the clusters that changed (audit 14). */
+export const CLUSTER_TAG = /^cluster-[1-9]\d{0,8}$/;
+
 /** The requested tags that are allowed (the named ones, snapshot and indicator tags); unknown names are dropped. */
 export function allowedTags(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [...RUN_TAGS];
-  const ok = raw.filter((t): t is string => typeof t === "string" && ((PURGE_TAGS as readonly string[]).includes(t) || SNAPSHOT_TAG.test(t) || INDICATOR_TAG.test(t)));
+  const ok = raw.filter((t): t is string => typeof t === "string" && ((PURGE_TAGS as readonly string[]).includes(t) || SNAPSHOT_TAG.test(t) || INDICATOR_TAG.test(t) || CLUSTER_TAG.test(t)));
   return [...new Set(ok)].slice(0, MAX_TAGS);
 }

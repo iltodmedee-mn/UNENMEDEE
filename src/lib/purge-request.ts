@@ -31,3 +31,14 @@ export async function requestPurge(tags: string[]): Promise<boolean> {
   console.log(`✓ cache purged: ${tags.join(", ")}`);
   return true;
 }
+
+/**
+ * After a sync rewrote indicator rows: purge only those (`indicator-<key>`), since getIndicator is
+ * cached for days (audit 15). A failed purge only warns: the page refreshes within its cache life.
+ */
+export async function purgeIndicators(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  await requestPurge(keys.map((k) => `indicator-${k}`)).catch((err: unknown) => {
+    console.log(`::warning::cache purge failed: ${err instanceof Error ? err.message : String(err)}`);
+  });
+}

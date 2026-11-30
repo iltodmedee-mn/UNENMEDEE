@@ -147,3 +147,12 @@ describe("web input hardening", () => {
     assert.equal(isAllowedPushEndpoint(`https://fcm.googleapis.com/fcm/send/${"a".repeat(2_000)}`), false);
   });
 });
+
+describe("story-image member path (audit S-7)", () => {
+  it("refuses a leading zero", async () => {
+    const { STORY_OFFICIAL_PATH } = await import("@/lib/story-pages");
+    assert.equal("/officials/12".match(STORY_OFFICIAL_PATH)?.[1], "12");
+    assert.equal(STORY_OFFICIAL_PATH.test("/officials/012"), false);
+    assert.equal(STORY_OFFICIAL_PATH.test("/officials/0"), false);
+  });
+});

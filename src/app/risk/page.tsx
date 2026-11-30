@@ -5,7 +5,7 @@ import { ArticleGrid } from "@/components/iltod/article-grid";
 import { Empty } from "@/components/iltod/empty";
 import { PageHeader } from "@/components/iltod/page-header";
 import { FeedSkeleton } from "@/components/iltod/skeletons";
-import { getFeed } from "@/lib/queries";
+import { getFeedPage } from "@/lib/queries";
 
 export const metadata: Metadata = {
   title: "Эрсдэлтэй тендер, төсвийн мэдээ",
@@ -14,7 +14,9 @@ export const metadata: Metadata = {
 };
 
 async function RiskFeed() {
-  const [risky, budget] = await Promise.all([getFeed("risk", 30), getFeed("budget", 12)]);
+  // The two lists' snapshots (20 stories each), rebuilt only when they change, not every 3 hours (audit 16).
+  const [{ stories: risky }, { stories: allBudget }] = await Promise.all([getFeedPage("risk"), getFeedPage("budget")]);
+  const budget = allBudget.slice(0, 12);
   const riskyIds = new Set(risky.map((a) => a.id));
   const otherBudget = budget.filter((a) => !riskyIds.has(a.id));
   return (

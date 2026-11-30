@@ -254,6 +254,10 @@ export interface FeedPageData {
   stats: SiteStats;
   edition: DigestView | null;
   review: DigestView | null;
+  /** When this list was built (ISO): the page's date line and digest label read it, not a clock (audit 15). */
+  builtAt?: string;
+  /** "Өмнөх өдрүүдийн мэдээ" under the list, written with the snapshot (audit 15). */
+  archiveDays?: { date: string; stories: number }[];
 }
 
 const reviveDigest = (d: DigestView | null | undefined): DigestView | null =>
@@ -279,6 +283,8 @@ async function readFeedSnapshot(filter: FeedFilter): Promise<FeedPageData | null
       stats: d.stats,
       edition: reviveDigest(d.edition),
       review: reviveDigest(d.review),
+      builtAt: snap.builtAt,
+      archiveDays: Array.isArray(d.archiveDays) ? d.archiveDays : undefined,
     };
   });
 }
@@ -289,8 +295,21 @@ export async function getFeedPage(filter: FeedFilter): Promise<FeedPageData> {
   // broken page: the live queries draw it, and the rejected read is not cached.
   const snap = await readFeedSnapshot(filter).catch(() => null);
   if (snap) return snap;
-  const [stories, stats, [edition], [review]] = await Promise.all([getFeed(filter, FIRST_PAGE), getSiteStats(), getDigests("12h", 1), getDigests("30d", 1)]);
-  return { stories, stats, edition: edition ?? null, review: review ?? null };
+  const [stories, stats, [edition], [review], builtAt, days] = await Promise.all([getFeed(filter, FIRST_PAGE), getSiteStats(), getDigests("12h", 1), getDigests("30d", 1), feedClock(), getArchiveDays(ARCHIVE_LINK_DAYS + 1)]);
+  return { stories, stats, edition: edition ?? null, review: review ?? null, builtAt, archiveDays: days.map((d) => ({ date: d.date, stories: d.stories })) };
+}
+
+/** Days linked under a list ("Өмнөх өдрүүдийн мэдээ"). */
+export const ARCHIVE_LINK_DAYS = 7;
+
+/**
+ * The clock of a list page that has no snapshot yet (the first deploy): a cache entry, since Cache
+ * Components refuses a bare Date.now() in a prerendered page. With a snapshot its `builtAt` is used.
+ */
+async function feedClock(): Promise<string> {
+  "use cache";
+  cacheLife("news");
+  return new Date().toISOString();
 }
 
 /**
@@ -394,12 +413,18 @@ export interface ArchiveDay {
   lastModified: Date;
 }
 
-/** Days of the last `days` with published stories, newest first (/archive, sitemap, feed footers). */
+/** Days of the last `days` with published stories, newest first (/archive, sitemap). */
 export async function getArchiveDays(days = 60): Promise<ArchiveDay[]> {
   "use cache";
-  cacheLife("news"); // on every feed page (ArchiveLinks): "hours" kept them all hourly
+  // The list pages no longer read this (their snapshot carries the days, audit 15): /archive and the sitemap do.
+  cacheLife("news");
   cacheTag("articles", "feed");
-  return safe("getArchiveDays", [], async () => {
+  return safe("getArchiveDays", [], () => loadArchiveDays(days));
+}
+
+/** `getArchiveDays` without the cache: the snapshot writer stores the days with each list. */
+export async function loadArchiveDays(days: number): Promise<ArchiveDay[]> {
+  {
     const rows = await getDb()
       .select({
         date: UB_DAY,
@@ -413,7 +438,7 @@ export async function getArchiveDays(days = 60): Promise<ArchiveDay[]> {
       .groupBy(UB_DAY)
       .orderBy(desc(UB_DAY));
     return rows.map((r) => ({ date: r.date, stories: Number(r.stories), lastModified: r.lastModified }));
-  });
+  }
 }
 
 export interface SourceHub {
@@ -517,7 +542,10 @@ export async function getClusters(limit = 30, sinceDays?: number): Promise<Clust
 
 export async function getCluster(id: number) {
   "use cache";
-  cacheTag("clusters", `cluster-${id}`);
+  // Not "clusters": that tag is the list's, and purging it re-rendered every clustered article page
+  // whenever any cluster changed (audit 14). A run purges the changed `cluster-<id>`; "cluster-pages"
+  // reaches them all (a deleted cluster, a manual purge).
+  cacheTag("cluster-pages", `cluster-${id}`);
   const data = await safe("getCluster", null, async () => {
     const db = getDb();
     const [cluster] = await db.select().from(clusters).where(eq(clusters.id, id)).limit(1);
@@ -714,12 +742,39 @@ export async function getArticleCard(slug: string) {
         publishedAt: articles.publishedAt,
         dateUnknown: undated,
         amounts: sql<string[]>`coalesce(${articles.extractedEntities}->'amounts_mnt', '[]'::jsonb)`,
+        // What the Instagram card adds (ig-image, story-image read this card, not the whole
+        // article with its text: audit 16).
+        tldr: articles.tldrSummary,
+        impact: articles.readerImpact,
+        summaryFallback: articles.summaryFallback,
+        fact: listColumns.factVsSpin,
       })
       .from(articles)
       .innerJoin(sources, eq(articles.sourceId, sources.id))
       .where(and(visible, eq(articles.slug, slug)))
       .limit(1);
-    return r ?? null;
+    if (!r) return null;
+    const { fact, ...card } = r;
+    return { ...card, neutralityScore: storedNeutrality(fact) };
+  });
+}
+
+/**
+ * A member for the share images (officials/[id]/opengraph-image, story-image): the row and the
+ * declarations, without the news mentions getPolitician also reads (a scan of every article's
+ * entities for each image render, audit 16).
+ */
+export async function getPoliticianCard(id: number) {
+  "use cache";
+  cacheLife("days");
+  cacheTag("officials", `politician-${id}`);
+  return safe("getPoliticianCard", null, async () => {
+    const db = getDb();
+    const [politician] = await db.select().from(politicians).where(eq(politicians.id, id)).limit(1);
+    if (!politician) return null;
+    const [allDeclarations, hidden] = await Promise.all([db.select().from(assetDeclarations).where(eq(assetDeclarations.politicianId, id)).orderBy(assetDeclarations.year), loadHiddenYears()]);
+    const hiddenYears = hidden[String(id)] ?? [];
+    return { politician, declarations: allDeclarations.filter((d) => !hiddenYears.includes(d.year)), hiddenYears };
   });
 }
 
@@ -1195,7 +1250,8 @@ export async function getDigestById(id: number): Promise<Pick<DigestView, "id" |
 /** opendata.mn catalogue with computed highlights (see scripts/sync-opendata-mn.ts). */
 export async function getOpenDatasets(): Promise<OpenDataset[]> {
   "use cache";
-  cacheLife("hours");
+  // data:sync runs once a day: "hours" rebuilt /data 24 times for one change (audit 16).
+  cacheLife("slow");
   cacheTag("open-data");
   return safe("getOpenDatasets", [], async () => {
     const rows = await getDb().select().from(openDatasets).orderBy(openDatasets.category, openDatasets.title);
@@ -1386,7 +1442,9 @@ export async function getPolitician(id: number): Promise<PoliticianDetail | null
           .select({ slug: articles.slug, title: displayTitle, publishedAt: articles.publishedAt, sourceName: sources.name })
           .from(articles)
           .innerJoin(sources, eq(articles.sourceId, sources.id))
-          .where(and(visible, sql`jsonb_exists(coalesce(${articles.extractedEntities}->'people', '[]'::jsonb), ${politician.shortName})`))
+          // The `?` operator on the bare expression, so articles_people_idx serves it (jsonb_exists() and
+          // coalesce() could not use an index, audit 16). A null `people` simply does not match.
+          .where(and(visible, sql`(${articles.extractedEntities}->'people') ? ${politician.shortName}`))
           .orderBy(desc(articles.publishedAt))
           .limit(20);
     return { politician, declarations, hiddenYears, mentions, nameShared, nameSharedNow };
@@ -1398,8 +1456,9 @@ export async function getPolitician(id: number): Promise<PoliticianDetail | null
 /** A stored snapshot from an official data API (see scripts/sync-*.ts), or null. */
 export async function getIndicator<T>(key: string): Promise<{ data: T; asOf: string | null; updatedAt: Date } | null> {
   "use cache";
-  // Synced every 12 h to 7 days; "hours" kept / and ~8 data pages hourly (audit P-3/P-7).
-  cacheLife("slow");
+  // Synced every 12 h to 7 days, and every sync that rewrites a row purges `indicator-<key>`
+  // (purgeIndicators): "slow" still rebuilt the home page and ~8 data pages every 6 h (audits P-3, 15).
+  cacheLife("days");
   cacheTag("indicators", `indicator-${key}`);
   return safe(`getIndicator(${key})`, null, async () => {
     const [row] = await getDb().select().from(indicatorSnapshots).where(eq(indicatorSnapshots.key, key)).limit(1);
@@ -1548,6 +1607,21 @@ export async function search(q: string): Promise<SearchResults> {
   "use cache";
   cacheLife("hours"); // per query, rendered only when searched: stays fresher than the feeds
   cacheTag("articles", "officials");
+  return loadSearch(q);
+}
+
+/**
+ * The same search for a project page's "related news" (/projects/<slug>): daily, since the page
+ * has its own `days` life and an hourly search re-rendered all nine every hour (audit 16).
+ */
+export async function searchForProject(q: string): Promise<SearchResults> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("articles", "officials");
+  return loadSearch(q);
+}
+
+async function loadSearch(q: string): Promise<SearchResults> {
   const query = toPrefixQuery(q);
   const empty: SearchResults = { articles: [], politicians: [] };
   if (!query) return empty;
@@ -1740,7 +1814,8 @@ const tenderColumns = {
 /** /tenders: Шилэн данс form-1831 results (src/lib/procurement), facts only. */
 export async function getTenders(limit = 60): Promise<TendersOverview | null> {
   "use cache";
-  cacheLife("hours");
+  // tenders:sync purges "tenders" after it writes (audit 16): no hourly rebuild in between.
+  cacheLife("days");
   cacheTag("tenders");
   return safe("getTenders", null, async () => {
     const db = getDb();
@@ -1804,7 +1879,7 @@ export interface TenderSigns {
  */
 export async function getTenderSigns(): Promise<TenderSigns | null> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days"); // purged with "tenders" by tenders:sync
   cacheTag("tenders");
   return safe("getTenderSigns", null, async () => {
     const db = getDb();
@@ -1958,7 +2033,7 @@ export interface DocumentsOverview {
 /** /documents: new audit.mn reports and files added to watched report/tender pages. */
 export async function getDocuments(): Promise<DocumentsOverview | null> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("slow"); // docs:watch runs daily (audit 16)
   cacheTag("documents");
   return safe("getDocuments", null, async () => {
     const db = getDb();

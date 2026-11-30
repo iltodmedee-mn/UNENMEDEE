@@ -20,6 +20,7 @@ import { errorDetail, oneLine } from "@/lib/log-safe";
 import { declaredCompanies, dueKeys, isSystemicFailure, type OfficialCompaniesSnapshot, PAYMENTS_FROM, startingCompanies } from "@/lib/officials/companies";
 import { checkCompany } from "@/lib/officials/companies-sync";
 import { storeCompanyMatches } from "@/lib/procurement/company-matches";
+import { purgeIndicators } from "@/lib/purge-request";
 
 const SNAPSHOT_KEY = "officials_companies";
 
@@ -110,6 +111,7 @@ async function main() {
     await save(snap);
     // The tender pages read which winners are these companies from one stored row (company-matches.ts).
     console.log(`🧾 ${await storeCompanyMatches(getDb())} declared companies among the tender winners.`);
+    await purgeIndicators(["officials_companies", "tender_company_matches"]);
   }
 }
 

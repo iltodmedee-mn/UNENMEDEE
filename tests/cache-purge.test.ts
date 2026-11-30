@@ -32,3 +32,17 @@ test("snapshot tags pass, anything else shaped like one does not", () => {
   assert.deepEqual(allowedTags(["snap-feed-all", "snap-feed-health", "snap-", "snap-FEED", "snap-../x", "clusters"]), ["snap-feed-all", "snap-feed-health", "clusters"]);
   assert.equal(allowedTags(Array.from({ length: 100 }, (_, i) => `snap-feed-${i}`)).length, 64, "capped");
 });
+
+test("a run may purge one cluster's pages, every cluster page, or the tender pages (audit 14, 16)", () => {
+  assert.deepEqual(allowedTags(["cluster-12", "cluster-0", "cluster-012", "cluster-pages", "tenders", "cluster-x"]), ["cluster-12", "cluster-pages", "tenders"]);
+});
+
+test("every script that rewrites an indicator row purges it (getIndicator is cached for days, audit 15)", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = new URL("../scripts/", import.meta.url);
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
+    const text = readFileSync(new URL(f, dir), "utf8");
+    if (!/insert\(indicatorSnapshots\)/.test(text)) continue;
+    assert.ok(/purgeIndicators\(|requestPurge\(\[\s*"indicator-/.test(text), `${f} writes an indicator row but purges nothing`);
+  }
+});

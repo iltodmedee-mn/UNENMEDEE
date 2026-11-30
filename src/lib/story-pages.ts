@@ -8,3 +8,6 @@ export const STORY_PAGE_PATHS = ["/", "/budget", "/tax", "/laws", "/officials/co
 export function hasStoryImage(path: string): boolean {
   return (STORY_PAGE_PATHS as readonly string[]).includes(path) || /^\/article\/[\w-]{1,200}$/.test(path);
 }
+
+/** A member's page in a story-image path: no leading zero, so "/officials/012" is not a second render of member 12 (audit S-7). */
+export const STORY_OFFICIAL_PATH = /^\/officials\/([1-9]\d{0,5})$/;

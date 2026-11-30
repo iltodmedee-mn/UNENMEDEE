@@ -19,6 +19,7 @@ import { parseArgs } from "node:util";
 
 import { closeDb, getDb, hasDatabase } from "@/db";
 import { indicatorSnapshots } from "@/db/schema";
+import { purgeIndicators } from "@/lib/purge-request";
 import { fetchAuditOpinions } from "@/lib/budget/audit";
 import { budgetHistory, type BudgetNsoSnapshot, fetchTable, governmentDebt, NSO_TABLES, revenueByType, spendingBreakdown } from "@/lib/budget/nso";
 import { fetchPopulation } from "@/lib/budget/population";
@@ -104,6 +105,7 @@ async function main() {
     return;
   }
   let failed = 0;
+  const stored: string[] = [];
   // Different hosts: run the jobs side by side (politeFetch throttles each host on its own).
   await Promise.all(
     JOBS.map(async (job) => {
@@ -113,12 +115,14 @@ async function main() {
         if (dryRun) return;
         const row = { key: job.key, data, asOf, updatedAt: new Date() };
         await getDb().insert(indicatorSnapshots).values(row).onConflictDoUpdate({ target: indicatorSnapshots.key, set: row });
+        stored.push(job.key);
       } catch (err) {
         failed++;
         console.error(`  ✗ ${job.key}: ${errorLine(err, 400)} (previous snapshot kept)`);
       }
     }),
   );
+  await purgeIndicators(stored);
   if (failed === JOBS.length) process.exitCode = 1;
 }
 

@@ -1,5 +1,4 @@
 import { ArrowRight } from "@untitledui/icons";
-import { cacheLife } from "next/cache";
 import Link from "next/link";
 
 import { editionLabel } from "@/lib/edition";
@@ -25,21 +24,18 @@ import { TopicMark } from "./topic-icon";
 const WEEKDAYS = ["Ням", "Даваа", "Мягмар", "Лхагва", "Пүрэв", "Баасан", "Бямба"];
 
 /**
- * "Лхагва, 10-р сарын 21" in Ulaanbaatar time (UTC+8, no DST). Cached so the page stays fully
- * prerendered: Cache Components refuses a bare Date.now() there. Revalidates with the feed.
+ * "Лхагва, 10-р сарын 21" in Ulaanbaatar time (UTC+8, no DST), at the moment the list was built.
+ * The snapshot's time, not a clock: the date was a 3-hour cache entry that re-rendered every list
+ * page all day (audit 15). The snapshot is rebuilt once when the day turns.
  */
-async function todayMn(): Promise<string> {
-  "use cache";
-  cacheLife("news");
-  const ub = new Date(Date.now() + 8 * 3_600_000);
+function todayMn(builtAt: string): string {
+  const ub = new Date(new Date(builtAt).getTime() + 8 * 3_600_000);
   return `${WEEKDAYS[ub.getUTCDay()]}, ${ub.getUTCMonth() + 1}-р сарын ${ub.getUTCDate()}`;
 }
 
-/** The digest strip's label with the feed's cached clock: an edition over 18 h old shows its date. */
-async function stripLabel(kind: string, periodEnd: string): Promise<string> {
-  "use cache";
-  cacheLife("news");
-  return editionLabel({ kind, periodEnd }, new Date());
+/** The digest strip's label at the list's build time: an edition over 18 h old shows its date. */
+function stripLabel(kind: string, periodEnd: string, builtAt: string): string {
+  return editionLabel({ kind, periodEnd }, new Date(builtAt));
 }
 
 /** One entry per story: the same event from several sources is shown once. */
@@ -62,7 +58,7 @@ function pickLead(stories: ArticleListItem[]): number | undefined {
 }
 
 
-async function Masthead({ stats, digest, seo, topic }: { stats: SiteStats; digest: DigestView | undefined; seo?: TopicSeo; topic?: Topic }) {
+function Masthead({ stats, digest, seo, topic, builtAt }: { stats: SiteStats; digest: DigestView | undefined; seo?: TopicSeo; topic?: Topic; builtAt: string }) {
   const tint = seo && topic ? topic : undefined;
   return (
     // The paper grain is only here: the masthead is the one "printed" surface of the page. A topic
@@ -85,13 +81,13 @@ async function Masthead({ stats, digest, seo, topic }: { stats: SiteStats; diges
               </p>
             )}
             <h1 className="headline text-[1.875rem] text-primary md:text-[2.5rem]">{seo.heading}</h1>
-            <p className="label-mono mt-2 text-tertiary">{await todayMn()}</p>
+            <p className="label-mono mt-2 text-tertiary">{todayMn(builtAt)}</p>
           </>
         ) : (
           <h1 className="headline text-[1.875rem] text-primary md:text-[2.5rem]">
             {/* Read by search engines and screen readers; the visible heading stays the date. */}
             <span className="sr-only">Монголын улс төр, эдийн засаг, төрийн шинэ мэдээ, </span>
-            {await todayMn()}
+            {todayMn(builtAt)}
           </h1>
         )}
         <StatusTicker
@@ -105,7 +101,7 @@ async function Masthead({ stats, digest, seo, topic }: { stats: SiteStats; diges
           <span className="min-w-0 flex-1">
             <span className="label-mono flex items-center gap-2 text-brand-secondary">
               <span aria-hidden className="size-2 rounded-[2px] bg-brand-solid" />
-              {await stripLabel(digest.kind, new Date(digest.periodEnd).toISOString())}
+              {stripLabel(digest.kind, new Date(digest.periodEnd).toISOString(), builtAt)}
             </span>
             <span className="mt-0.5 block truncate text-md font-semibold tracking-[-0.01em] text-primary">{digest.title}</span>
           </span>
@@ -125,14 +121,17 @@ export async function HomeFeed({ filter }: { filter: FeedFilter }) {
   // 20 on the page, the rest behind "Цааш үзэх" (/api/feed/<filter>): 40 rows made the phone
   // hydrate 1,000+ DOM nodes and Lighthouse mobile measured 2 s of Total Blocking Time.
   // One snapshot row (docs/adr/0001-list-pages-read-snapshots.md), or the live queries without one.
-  const { stories: feed, stats, edition, review } = await getFeedPage(filter);
+  const { stories: feed, stats, edition, review, builtAt, archiveDays } = await getFeedPage(filter);
+  // Every snapshot and the live fallback carry builtAt. A snapshot written before audit 15 has no
+  // archive days: the links wait for the next write.
+  const built = builtAt ?? new Date(0).toISOString();
   const stories = onePerStory(feed);
   const topic = findTopic(filter);
   const seo = filter === "all" ? undefined : topicSeo(filter);
   return (
     // Narrow reading column like Kagi News; extra bottom space for the phone topic bar.
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 pb-20 md:pb-0">
-      <Masthead stats={stats} digest={edition ?? review ?? undefined} seo={seo} topic={topic} />
+      <Masthead stats={stats} digest={edition ?? review ?? undefined} seo={seo} topic={topic} builtAt={built} />
       {seo && (
         <div className="flex flex-col gap-1 text-sm text-secondary">
           <p>{seo.intro}</p>
@@ -165,7 +164,7 @@ export async function HomeFeed({ filter }: { filter: FeedFilter }) {
           />
         )}
       </div>
-      <ArchiveLinks />
+      <ArchiveLinks days={archiveDays ?? []} />
       <TopicBar active={filter} placement="bottom" />
     </div>
   );

@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 /** Today in Ulaanbaatar, cached so the page stays static (the letter's date and the deadline). */
 async function requestDay(): Promise<string> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("slow"); // the letter's date: at most 6 h behind (audit 16)
   return ubDateKey(Date.now());
 }
 

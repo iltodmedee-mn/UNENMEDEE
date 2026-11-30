@@ -1,7 +1,7 @@
 import { formatDateMn } from "@/lib/format";
-import { STORY_PAGE_PATHS } from "@/lib/story-pages";
+import { STORY_OFFICIAL_PATH, STORY_PAGE_PATHS } from "@/lib/story-pages";
 import { storyImage } from "@/lib/og";
-import { getArticleBySlug, getPolitician } from "@/lib/queries";
+import { getArticleCard, getPoliticianCard } from "@/lib/queries";
 import { canonicalImageQuery } from "@/lib/site";
 import { digestWindowsLabel } from "@/lib/edition";
 
@@ -26,12 +26,13 @@ async function contentFor(path: string) {
   if (Object.hasOwn(PAGES, path)) return PAGES[path as keyof typeof PAGES];
   const article = path.match(/^\/article\/([\w-]{1,200})$/);
   if (article) {
-    const a = await getArticleBySlug(article[1]);
-    return a && { eyebrow: a.sourceName, title: a.title, footer: a.scrapeMeta?.date_unknown ? "Огноо тодорхойгүй" : formatDateMn(a.publishedAt) };
+    const a = await getArticleCard(article[1]);
+    return a && { eyebrow: a.sourceName, title: a.title, footer: a.dateUnknown ? "Огноо тодорхойгүй" : formatDateMn(a.publishedAt) };
   }
-  const official = path.match(/^\/officials\/(\d{1,6})$/);
+  // No leading zero: "/officials/012" was another CDN key and render for member 12 (audit S-7).
+  const official = path.match(STORY_OFFICIAL_PATH);
   if (official) {
-    const d = await getPolitician(Number(official[1]));
+    const d = await getPoliticianCard(Number(official[1]));
     return d && { eyebrow: "Улстөрчдийн хөрөнгө", title: `${d.politician.fullName}: хөрөнгө, орлогын мэдүүлэг`, footer: d.politician.party ?? "УИХ-ын гишүүн" };
   }
   return null;
