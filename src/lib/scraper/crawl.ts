@@ -558,7 +558,7 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
       if (text.length < MIN_ARTICLE_CHARS) continue;
       state.run.queued();
       // Some installs strip date_gmt from the response (bnd.ub.gov.mn): `date` is site-local time.
-      const date = post.date_gmt ? new Date(`${post.date_gmt}Z`) : parseDateValue(post.date);
+      const date = post.date_gmt ? parseDateValue(`${post.date_gmt}Z`) : parseDateValue(post.date);
       await saveItem(state, {
         url: link,
         title: plainTitle(htmlFragmentToText(post.title?.rendered ?? "")) || text.slice(0, 100),

@@ -156,3 +156,24 @@ describe("story-image member path (audit S-7)", () => {
     assert.equal(STORY_OFFICIAL_PATH.test("/officials/0"), false);
   });
 });
+
+describe("screen-reader labels are Mongolian (CLAUDE.md §4.5)", () => {
+  it("no aria-label in the site's markup is written in English", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const english: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (p.endsWith(".tsx"))
+          for (const m of readFileSync(p, "utf8").matchAll(/aria-label="([^"]*)"/g))
+            if (/^[A-Za-z][A-Za-z ]+$/.test(m[1])) english.push(`${p}: ${m[1]}`);
+      }
+    };
+    walk("src/app");
+    walk("src/components/iltod");
+    walk("src/components/pwa");
+    assert.deepEqual(english, []);
+  });
+});

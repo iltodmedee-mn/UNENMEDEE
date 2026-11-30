@@ -1,4 +1,5 @@
 import { htmlFragmentToText, MIN_ARTICLE_CHARS, plainTitle } from "../extractor";
+import { parseDateValue } from "../dates";
 import { API_MAX_BYTES, politeFetch, readJsonLimited, readTextLimited } from "../http";
 import type { ScrapedItem } from "../types";
 
@@ -65,8 +66,8 @@ export const GOVMN_ORGS: Record<string, string> = {
 /** gov.mn prints times without a zone: Ulaanbaatar (+08:00). */
 function ubTime(s: unknown): Date | null {
   if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return null;
-  const d = new Date(`${s.slice(0, 19).padEnd(19, ":00")}+08:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  // Through parseDateValue: no zone means +08:00, and 08:00 stays a timed stamp (audit B-9).
+  return parseDateValue(s.slice(0, 19));
 }
 
 export interface GovMnListItem {

@@ -183,6 +183,16 @@ export function amountValue(amount: string): number | null {
 const AMOUNT_NUMBER = String.raw`(?<![\d.,])(\d{1,3}(?:[ \u00a0\u202f,.]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)(?![\d])`;
 
 /**
+ * Where the number amountValue reads starts in the text, and its digits: "2026.05.13 5 тэрбум ₮" →
+ * { index: 11, digits: "5" }, so a display splits it as "5" + "тэрбум ₮", never "2026.05.13 5"
+ * (audit B-16). Null when no number carries a scale word or the ₮ mark.
+ */
+export function amountNumberAt(amount: string): { index: number; digits: string } | null {
+  const m = amount.match(new RegExp(`${AMOUNT_NUMBER}\\s*(?:их наяд|тэрбум|сая|мянга|₮|төгрөг|төг|MNT)`, "i"));
+  return m?.index !== undefined ? { index: m.index, digits: m[1] } : null;
+}
+
+/**
  * The biggest of the extracted ₮ amounts (the chip on a story row), or undefined when none reads
  * as ₮: the first entry used to be the fallback, so "5 сая доллар" got the ₮ chip.
  */

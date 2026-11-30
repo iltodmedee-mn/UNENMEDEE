@@ -1,4 +1,4 @@
-import { amountValue } from "@/lib/format";
+import { amountNumberAt, amountValue } from "@/lib/format";
 import { formatShare, PER_PERSON_MIN, POPULATION } from "@/lib/per-person";
 
 /** One row of the article's "Гол тоо" panel. */
@@ -113,7 +113,10 @@ export function keyNumbers(amounts: string[], facts: string[], max = 5): KeyNumb
     const text = raw.replace(/\s+/g, " ").trim();
     if (!text) continue;
     const value = amountValue(text);
-    const m = value !== null ? text.match(NUMBER) : null;
+    // The number that carries the unit, as amountValue reads it: a leading date or year is not part
+    // of it ("2026.05.13 5 тэрбум ₮" showed "2026.05.13 5", audit B-16).
+    const at = value !== null ? amountNumberAt(text) : null;
+    const m = at ? ([text, at.digits, text.slice(at.index + at.digits.length)] as const) : value !== null ? text.match(NUMBER) : null;
     const number = m ? m[1].replace(/[\s,.]+$/, "") : text;
     const unit = m?.[2]?.trim() ?? "";
     const key = value !== null ? String(value) : number.toLowerCase();

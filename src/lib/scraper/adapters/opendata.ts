@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { normalizeText } from "@/lib/text";
 
+import { parseDateValue } from "../dates";
 import { htmlFragmentToText } from "../extractor";
 import { politeFetch, readJsonLimited } from "../http";
 import type { ScrapedItem } from "../types";
@@ -35,9 +36,8 @@ export type OpendataItem = z.infer<typeof Item>;
 
 /** "2026-10-19 23:02:01" (Ulaanbaatar time, UTC+8) → Date */
 function parseUbTime(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  const d = new Date(`${value.replace(" ", "T")}+08:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  // Through parseDateValue: 08:00 UB stays a timed stamp, not the day-level marker (audit B-9).
+  return parseDateValue(value);
 }
 
 export function opendataItemToScraped(item: OpendataItem): ScrapedItem {

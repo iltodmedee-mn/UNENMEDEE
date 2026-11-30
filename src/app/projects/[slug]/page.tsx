@@ -105,7 +105,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8 pb-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(projectLd(p)) }} />
-      <nav aria-label="Breadcrumb" className="label-mono normal-case text-tertiary">
+      <nav aria-label="Замын мөр" className="label-mono normal-case text-tertiary">
         <Link href="/" className="hover:underline">
           Нүүр
         </Link>{" "}

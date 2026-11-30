@@ -311,3 +311,28 @@ it("a day the month does not have is no date (audit B-9)", async () => {
   assert.equal(dateFromText("2026.02.31"), null);
   assert.ok(dateFromText("2026.02.28"));
 });
+
+describe("every adapter keeps 08:00 Ulaanbaatar a timed stamp (audit B-9)", () => {
+  it("text dates, adapters and legalinfo's day lists agree with isDayLevel", async () => {
+    const { isDayLevel } = await import("@/lib/scraper/dates");
+    const { parseZasagFeed } = await import("@/lib/scraper/adapters/zasag");
+    const { parliamentArticleToScraped } = await import("@/lib/scraper/adapters/parliament");
+    const { opendataItemToScraped } = await import("@/lib/scraper/adapters/opendata");
+    const { parseLegalinfoList } = await import("@/lib/scraper/adapters/legalinfo");
+    const text = dateFromText("2026-10-21 08:00");
+    assert.ok(text && !isDayLevel(text), "a written 08:00 is a time");
+    assert.equal(text.toISOString().slice(0, 16), "2026-10-21T00:00");
+    const body = "Засгийн газрын хуралдаанаар олон асуудал хэлэлцэж шийдвэрлэлээ. ".repeat(6);
+    const [zasag] = parseZasagFeed(`<rss><channel><item><title>Мэдээ</title><link>https://mongolia.gov.mn/news/view/1</link><description>${body}</description><pubDate>Wed, 21 Oct 2026 00:00:00 GMT</pubDate></item><item><title>Ирээдүй</title><link>https://mongolia.gov.mn/news/view/2</link><description>${body}</description><pubDate>not a date</pubDate></item></channel></rss>`);
+    assert.equal(zasag.publishedAt?.toISOString(), "2026-10-21T00:00:00.000Z");
+    const parl = parliamentArticleToScraped({ slug: "x", title: "Мэдээ", content: body, published_at: "2026-10-21T08:00:00" } as never);
+    assert.ok(parl?.publishedAt && !isDayLevel(parl.publishedAt), "a zone-less 08:00 is UB time, not the day marker");
+    const open = opendataItemToScraped({ name: "x", title: "Өгөгдөл", created_at: "2026-10-21 08:00:00" } as never);
+    assert.ok(open.publishedAt && !isDayLevel(open.publishedAt));
+    assert.equal(open.publishedAt.toISOString(), "2026-10-21T00:00:01.000Z");
+    const acts = parseLegalinfoList(`<div class="latest-law-grouping">2026-10-21 Лхагва</div><a class="act-name" href="/main/detail?lawId=1">Тогтоол</a>`);
+    assert.equal(acts.length, 1);
+    assert.ok(acts[0].addedAt && isDayLevel(acts[0].addedAt), "a day with no time is a day-level stamp");
+    assert.equal(acts[0].addedAt.toISOString().slice(0, 10), "2026-10-21");
+  });
+});

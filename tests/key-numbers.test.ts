@@ -69,3 +69,18 @@ describe("the scale word must follow the number (Nov 2026 audit)", () => {
     assert.equal(contextFor("5", "тэрбум ₮", [facts[0]]), null);
   });
 });
+
+describe("a leading date or year is not part of the number (audit B-16)", () => {
+  it("shows the number that carries the unit", () => {
+    const [dated] = keyNumbers(["2026.05.13 5 тэрбум ₮"], ["2026.05.13-нд 5 тэрбум ₮ олгосон."]);
+    assert.equal(dated.number, "5");
+    assert.equal(dated.unit, "тэрбум ₮");
+    assert.equal(dated.value, 5e9);
+    assert.ok(dated.context);
+    const [year] = keyNumbers(["2026 онд 1 250 сая ₮"], []);
+    assert.equal(year.number, "1 250");
+    assert.equal(year.unit, "сая ₮");
+    const [plain] = keyNumbers(["450 000 ₮"], []);
+    assert.deepEqual([plain.number, plain.unit], ["450 000", "₮"]);
+  });
+});
