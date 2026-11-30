@@ -29,7 +29,8 @@ describe("legalinfo.mn new acts", () => {
     assert.equal(a.url, "https://legalinfo.mn/mn/detail?lawId=17909586641162");
     assert.match(a.title, /^ТАРИФ БАТЛАХ ТУХАЙ/);
     assert.equal(a.issuer, "Эрчим хүчний зохицуулах хороо");
-    assert.equal(a.addedAt?.toISOString(), "2026-10-20T16:00:00.000Z");
+    // The group day as a day-level stamp (UTC midnight): the list gives no time (audit B-9).
+    assert.equal(a.addedAt?.toISOString(), "2026-10-21T00:00:00.000Z");
     assert.ok(acts.every((x) => x.url.includes("lawId=")));
   });
 

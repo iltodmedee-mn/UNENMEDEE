@@ -152,7 +152,8 @@ export function Supporters({ gifts }: { gifts: DonationsSummary }) {
                 key={d.id}
                 className={cx(
                   "flex min-w-0 flex-col gap-0.5 border-t border-line py-3",
-                  i % 3 ? "border-l pl-3" : "pr-3",
+                  i % 3 < 2 && "pr-3",
+                  i % 3 > 0 && "border-l pl-3",
                 )}
               >
                 <span

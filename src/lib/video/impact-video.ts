@@ -93,8 +93,9 @@ export function spokenText(text: string): string {
   // Thousands separators ("1,250.5 сая" was read as "1," + "250.5 сая"): only a real group of
   // 1–3 digits, never a day after a date ("…сарын 1 100 айл" was said as "1100 айл", Nov 2026 audit).
   // After "оны" a group followed by a scale word is an amount, never a day: "2026 оны 1 250.5 тэрбум"
-  // was said as "1" + "хоёр зуун тавь гаруй тэрбум" (Nov 2026 audit B-6).
-  t = t.replace(/(?<=оны )(\d{1,3})((?:[,\u00a0 ]\d{3})+)(?=(?:[.,]\d+)?\s*(?:их наяд|тэрбум|сая))/g, (_, a: string, rest: string) => a + rest.replace(/[,\u00a0 ]/g, ""));
+  // was said as "1" + "хоёр зуун тавь гаруй тэрбум" (Nov 2026 audit B-6); the same after "сарын" and
+  // "өдрийн" ("11-р сарын 1 250.5 тэрбум").
+  t = t.replace(/(?<=(?:оны|сарын|өдрийн) )(\d{1,3})((?:[,\u00a0 ]\d{3})+)(?=(?:[.,]\d+)?\s*(?:их наяд|тэрбум|сая))/g, (_, a: string, rest: string) => a + rest.replace(/[,\u00a0 ]/g, ""));
   t = t.replace(/(?<![\d\-.:/]|сарын |оны |өдрийн )(\d{1,3})((?:[,\u00a0 ]\d{3})+)(?!\d)/g, (_, a: string, rest: string) => a + rest.replace(/[,\u00a0 ]/g, ""));
   // A decimal before a scale word is said in words, to the same amount (amountWords).
   t = t.replace(/(?<![\d.,])(\d+[.,]\d+)\s*(их наяд|тэрбум|сая)/g, (all, v, unit) => {
@@ -236,6 +237,10 @@ export function verifyImpactSpec(spec: ImpactSpec): string[] {
   for (const c of spec.cards) if (c.scene === "what" ? !fromSummary(c.text) : !fields.has(c.text)) problems.push(`card text not from the story: ${c.text}`);
   for (const s of spec.sentences) {
     if (/\d{4}-\d{2}-\d{2}|\d+[.,]\d+\s*(их наяд|тэрбум|сая)|\d+\s*-?\s*(р|дүгээр|дугаар)\s+сар/.test(s.say)) problems.push(`the voice would misread: ${s.say}`);
+    // A grouped amount split by a space is two numbers to the voice ("1 250 тэрбум" said "1" + "250
+    // тэрбум"); a number glued to an amount in words is what that split left behind (audit B-6).
+    if (/(?<![\d.,])\d{1,3}(?:[\u00a0 ]\d{3})+(?:[.,]\d+)?\s*(их наяд|тэрбум|сая)|\d\s+(?:нэг|хоёр|гурав|дөрөв|тав|зургаа|долоо|найм|ес|арав|зуу)[\p{L} ]*\s(их наяд|тэрбум|сая)/u.test(s.say))
+      problems.push(`a grouped number would be split: ${s.say}`);
     if (s.say.includes("*")) problems.push(`markup in the narration: ${s.say}`);
     // "тэг" (zero) is only said when the caption itself shows a zero: a rounded "0.4 сая" once
     // became "тэг сая".

@@ -45,6 +45,7 @@ jobs:
           if [ -z "$DATABASE_URL" ]; then echo "::error::Add the DATABASE_URL repository secret (Settings → Secrets → Actions)."; exit 1; fi
 
       - name: Apply database migrations
+        id: migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL_DIRECT || secrets.DATABASE_URL }}
         run: npm run db:migrate
@@ -54,7 +55,8 @@ jobs:
 
       # The companies members name in their declarations (shares, lenders), looked up in Шилэн данс
       # one host at 8 s a request: 25 minutes a run, never-checked names first, then > 30 days old.
-      # Uses the stored declarations, so it runs even when the roster step failed.
+      # Uses the stored declarations, so it runs even when the roster step failed, but never when
+      # install, the secret check or the migrations did (audit 7).
       - name: Look up declared companies in Шилэн данс
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         run: npm run officials:companies -- --budget 25

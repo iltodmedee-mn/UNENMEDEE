@@ -4,7 +4,7 @@ import webpush from "web-push";
 import type { DB } from "@/db";
 import { appSettings, pushSubscriptions } from "@/db/schema";
 
-import { classifyPushFailure, isSystemicFailure, MAX_PUSH_FAILURES, type PushPayload } from "./core";
+import { classifyPushFailure, isSystemicFailure, MAX_PUSH_FAILURES, type PushPayload, pushFailureText } from "./core";
 import { errorLine, oneLine } from "@/lib/log-safe";
 
 /**
@@ -26,30 +26,33 @@ export async function getVapidPublicKey(db: DB): Promise<string | null> {
 }
 
 /** Returns the key pair, creating it once on first use. */
-export async function ensureVapidKeys(db: DB): Promise<{ publicKey: string; privateKey: string }> {
+export async function ensureVapidKeys(db: DB, attempt = 0): Promise<{ publicKey: string; privateKey: string }> {
   const rows = await db.select().from(appSettings).where(inArray(appSettings.key, [PUBLIC_KEY, PRIVATE_KEY]));
   const pub = rows.find((r) => r.key === PUBLIC_KEY)?.value;
   const priv = rows.find((r) => r.key === PRIVATE_KEY)?.value;
   if (pub && priv) return { publicKey: pub, privateKey: priv };
+  // One re-read after writing, never more: an empty or half-written row used to loop for ever (audit R-6).
+  if (attempt > 0) throw new Error("VAPID keys are still incomplete in app_settings after writing them");
   // Subscriptions are bound to the pair they were created with: a new pair would make every one of
   // them fail (and get deleted). Missing rows with subscribers present means the settings were lost.
   const [{ n }] = await db.select({ n: count() }).from(pushSubscriptions);
   if (n > 0) throw new Error(`VAPID keys are missing from app_settings while ${n} push subscription(s) exist: restore the keys, never generate a new pair`);
   const keys = webpush.generateVAPIDKeys();
-  // onConflictDoNothing: if two runs race, the first pair wins and both re-read it.
+  // Both rows in one statement. Nothing stored: onConflictDoNothing, so two racing runs keep the
+  // first pair. Half a pair stored (no subscriber can depend on it, checked above): both are
+  // replaced, since a new half next to an old one is not a key pair (audit R-6).
+  const partial = Boolean(pub || priv);
   try {
-    await db
-      .insert(appSettings)
-      .values([
-        { key: PUBLIC_KEY, value: keys.publicKey },
-        { key: PRIVATE_KEY, value: keys.privateKey },
-      ])
-      .onConflictDoNothing();
+    const insert = db.insert(appSettings).values([
+      { key: PUBLIC_KEY, value: keys.publicKey },
+      { key: PRIVATE_KEY, value: keys.privateKey },
+    ]);
+    await (partial ? insert.onConflictDoUpdate({ target: appSettings.key, set: { value: sql`excluded.value`, updatedAt: new Date() } }) : insert.onConflictDoNothing());
   } catch (err) {
     // drizzle's message carries the written values (the private key); only the cause travels on.
     throw new Error(`app_settings write failed (${PRIVATE_KEY})`, { cause: (err as { cause?: unknown }).cause });
   }
-  return ensureVapidKeys(db);
+  return ensureVapidKeys(db, attempt + 1);
 }
 
 /** Sends one payload to one stored subscription (the "test" button). */
@@ -106,7 +109,7 @@ export async function sendToAll(db: DB, payloads: PushPayload[]): Promise<SendRe
             result.sent++;
           } catch (err) {
             const status = (err as { statusCode?: number }).statusCode;
-            const kind = classifyPushFailure(status, (err as Error)?.message ?? "");
+            const kind = classifyPushFailure(status, pushFailureText(err));
             if (kind === "gone") {
               gone.push(s.id);
               return;
@@ -129,6 +132,8 @@ export async function sendToAll(db: DB, payloads: PushPayload[]): Promise<SendRe
   if (succeeded.length) await db.update(pushSubscriptions).set({ lastSuccessAt: new Date(), failures: 0 }).where(inArray(pushSubscriptions.id, succeeded));
   if (isSystemicFailure(failedPermanently.length, subs.length - gone.length)) {
     console.error(`::error::${failedPermanently.length}/${subs.length - gone.length} push subscriptions were rejected (4xx): a VAPID or payload problem on our side, so no subscription is counted towards removal.`);
+    // A red step: the run log alone was not seen (audit R-6).
+    process.exitCode = 1;
   } else if (failedPermanently.length) {
     await db
       .update(pushSubscriptions)

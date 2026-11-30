@@ -107,7 +107,9 @@ function validDate(y: number, m: number, d: number, hour?: number, minute?: numb
   // A day the month does not have ("2-р сарын 31") rolled over into March (Nov 2026 audit B-9).
   if (new Date(Date.UTC(y, m - 1, d)).getUTCDate() !== d) return null;
   const timed = hour !== undefined && minute !== undefined && hour < 24 && minute < 60;
-  const date = new Date(timed ? Date.UTC(y, m - 1, d, hour - 8, minute) : Date.UTC(y, m - 1, d));
+  // 08:00 in Ulaanbaatar is UTC midnight, the day-level marker: one second later keeps a written
+  // time from reading as "time unknown", as parseDateValue does (audit B-9).
+  const date = new Date(timed ? Date.UTC(y, m - 1, d, hour - 8, minute) + (hour === 8 && minute === 0 ? 1_000 : 0) : Date.UTC(y, m - 1, d));
   // Ignore dates in the future (typos, event dates).
   return isFutureDate(date) ? null : date;
 }

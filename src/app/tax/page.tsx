@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 /** Today in Ulaanbaatar ("2027-01-01"): picks the ХХОАТ schedule. A daily cached clock keeps the page static. */
 async function taxDay(): Promise<string> {
   "use cache";
-  cacheLife("hours");
+  cacheLife("days"); // the year decides the schedule: a day late at most on 1 January (audit 16)
   return ubDateKey(Date.now());
 }
 

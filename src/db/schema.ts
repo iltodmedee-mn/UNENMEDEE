@@ -118,6 +118,8 @@ export const articles = pgTable(
     index("articles_source_status_idx").on(t.sourceStatus).where(sql`${t.sourceStatus} in ('changed', 'gone')`),
     // /search: must match the expression in searchArticles() exactly.
     index("articles_search_idx").using("gin", sql`to_tsvector('simple', ${t.title} || ' ' || coalesce(${t.tldrSummary}, ''))`),
+    // A member's news mentions (getPolitician, `people ? <short name>`): must match that expression (audit 16).
+    index("articles_people_idx").using("gin", sql`(${t.extractedEntities}->'people')`),
   ],
 );
 
@@ -348,7 +350,14 @@ export const tenders = pgTable(
     awardedSeenAt: timestamp("awarded_seen_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("tenders_awarded_seen_idx").on(t.awardedSeenAt), index("tenders_result_date_idx").on(t.resultDate)],
+  (t) => [
+    index("tenders_awarded_seen_idx").on(t.awardedSeenAt),
+    index("tenders_result_date_idx").on(t.resultDate),
+    // The company matches (distinct winners), a lot's earlier filings and the year's largest (audit 16).
+    index("tenders_winner_idx").on(t.winner),
+    index("tenders_code_org_idx").on(t.code, t.orgName),
+    index("tenders_contract_idx").on(sql`${t.contractMnt} desc nulls last`),
+  ],
 );
 
 export type TenderRow = typeof tenders.$inferSelect;

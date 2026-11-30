@@ -1,0 +1,44 @@
+{
+ "id": 1,
+ "first_name": "Бямбацогт",
+ "last_name": "Сандаг",
+ "full_name": "Сандаг Бямбацогт",
+ "short_name": "С.Бямбацогт",
+ "profile_image": "https://parliament.mn/uploads/parliament_members/profile/byambatsogt_s.jpg",
+ "party": {
+  "id": 2,
+  "name": "Монгол Ардын нам",
+  "logo": "https://parliament.mn/uploads/unit/man.jpg",
+  "display_order": 20
+ },
+ "elected_count": 5,
+ "is_active": true,
+ "hom_url": "https://xacxom.iaac.mn/xacxom/5869981",
+ "current_positions": [
+  {
+   "id": 1,
+   "position_id": 1,
+   "name": "Дарга",
+   "display_order": 1,
+   "unit_id": 1,
+   "unit_name": "Монгол Улсын Их хурал",
+   "unit_type": "PARLIAMENT",
+   "unit_display_order": 1,
+   "start_date": "2026-04-02",
+   "end_date": "2028-07-01"
+  },
+  {
+   "id": 2,
+   "position_id": 3,
+   "name": "Гишүүн",
+   "display_order": 3,
+   "unit_id": 1,
+   "unit_name": "Монгол Улсын Их хурал",
+   "unit_type": "PARLIAMENT",
+   "unit_display_order": 1,
+   "start_date": "2024-07-02",
+   "end_date": "2028-08-02"
+  }
+ ],
+ "previous_positions": []
+}

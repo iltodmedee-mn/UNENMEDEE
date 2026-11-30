@@ -188,6 +188,17 @@ export function classifyPushFailure(status: number | undefined, message = ""): "
   return "transient";
 }
 
+/**
+ * What classifyPushFailure reads from a thrown error: Node's code and the message. Node's crypto
+ * says "Public key is not valid for specified curve" with the code ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY,
+ * so the message alone never matched (audit S-6).
+ */
+export function pushFailureText(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  const message = (err as { message?: unknown } | null)?.message;
+  return `${typeof code === "string" ? code : ""} ${typeof message === "string" ? message : ""}`.trim();
+}
+
 /** Consecutive permanent failures after which a subscription is dropped. */
 export const MAX_PUSH_FAILURES = 5;
 

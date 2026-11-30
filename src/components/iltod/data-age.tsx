@@ -4,10 +4,10 @@ import { formatDateMn } from "@/lib/format";
 import { staleAfter } from "@/lib/stale";
 import { cx } from "@/utils/cx";
 
-/** The clock lives in a cache entry (refreshed hourly), so pages that show a data age stay static. */
+/** The clock lives in a cache entry, so pages that show a data age stay static. Daily like getIndicator (audit 15): the thresholds are days. */
 async function isStale(iso: string, days: number): Promise<boolean> {
   "use cache";
-  cacheLife("slow"); // follows getIndicator (audit P-3)
+  cacheLife("days");
   return staleAfter(iso, days, new Date());
 }
 

@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 
+import { parseDateValue } from "../dates";
 import { htmlFragmentToText, MIN_ARTICLE_CHARS, plainTitle } from "../extractor";
 import { API_MAX_BYTES, politeFetch, readTextLimited } from "../http";
 import type { ScrapedItem } from "../types";
@@ -26,12 +27,12 @@ export function parseZasagFeed(xml: string): ScrapedItem[] {
       const id = item.find("link").text().trim().match(/\/news\/view\/(\d+)/)?.[1];
       const text = htmlFragmentToText(item.find("description").text());
       if (!id || text.length < MIN_ARTICLE_CHARS) return null;
-      const date = new Date(item.find("pubDate").text().trim());
+      const date = parseDateValue(item.find("pubDate").text());
       return {
         url: `https://mongolia.gov.mn/news/view/${id}`,
         title: plainTitle(decode(item.find("title").text())),
         text,
-        publishedAt: Number.isNaN(date.getTime()) ? null : date,
+        publishedAt: date,
       };
     })
     .filter((x): x is ScrapedItem => x !== null);

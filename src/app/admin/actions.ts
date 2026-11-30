@@ -1,11 +1,11 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { updateTag } from "next/cache";
 import { z } from "zod";
 
 import { getDb } from "@/db";
-import { appSettings, articles, donations, sources, transparencyLedger } from "@/db/schema";
+import { appSettings, articles, donations, politicians, sources, transparencyLedger } from "@/db/schema";
 import { analyzeArticle, formatDeepAnalysis, processArticle, refreshCluster } from "@/lib/ai/analyze";
 import type { ArticleForAI } from "@/lib/ai/prompts";
 import { AIUnavailableError } from "@/lib/ai/router";
@@ -18,6 +18,7 @@ import { ubDateKey } from "@/lib/archive";
 import { formatNumber } from "@/lib/format";
 import { ABOUT_FIELDS, ABOUT_KEY, cleanAboutText } from "@/lib/about";
 import { HIDDEN_YEARS_KEY, hiddenYearsFromText } from "@/lib/officials/hidden";
+import { mentionLookupNames } from "@/lib/officials/follow-alerts";
 import { extractArticleSafe } from "@/lib/scraper/extract-safe";
 import { readTextLimited } from "@/lib/scraper/http";
 import { fetchPublicUrl } from "@/lib/scraper/public-url";
@@ -34,7 +35,7 @@ const MAX_STORED_CHARS = 15_000;
  * may name it (archives, source pages, MP mentions, digests, search): a story taken down must go
  * everywhere at once, while a typo fix re-rendering ~3 000 pages was most of an admin edit's cost.
  */
-async function refreshPublic(slug: string | undefined, { shown = false, clusterIds = [] }: { shown?: boolean; clusterIds?: (number | null | undefined)[] } = {}) {
+async function refreshPublic(slug: string | undefined, { shown = false, clusterIds = [], articleId }: { shown?: boolean; clusterIds?: (number | null | undefined)[]; articleId?: number } = {}) {
   try {
     for (const tag of await writeSnapshots()) updateTag(tag);
   } catch (err) {
@@ -43,11 +44,24 @@ async function refreshPublic(slug: string | undefined, { shown = false, clusterI
   if (slug) updateTag(`article-${slug}`);
   for (const id of new Set(clusterIds)) if (id) updateTag(`cluster-${id}`);
   if (shown) {
+    // "articles" stays: archives, source pages, search and the sitemaps have no tag of their own,
+    // and a story taken down must leave all of them at once. The members' pages are tagged one by
+    // one, so only those the story names are rebuilt, not all 126 ("officials", audit 16).
     updateTag("articles");
     updateTag("clusters");
-    updateTag("officials");
     updateTag("digests");
+    for (const id of articleId ? await namedPoliticianIds(articleId) : []) updateTag(`politician-${id}`);
   }
+}
+
+/** The members an article names (its `people`, spaced or not), whose pages list it among their mentions. */
+async function namedPoliticianIds(articleId: number): Promise<number[]> {
+  const db = getDb();
+  const [row] = await db.select({ people: sql<unknown[]>`coalesce(${articles.extractedEntities}->'people', '[]'::jsonb)` }).from(articles).where(eq(articles.id, articleId));
+  const names = mentionLookupNames(row ? [row] : []);
+  if (names.length === 0) return [];
+  const rows = await db.select({ id: politicians.id }).from(politicians).where(inArray(politicians.shortName, names));
+  return rows.map((r) => r.id);
 }
 
 /** Recounts the article's cluster after a visibility change, so its size and risk follow (audit D-4). */
@@ -67,7 +81,7 @@ export async function togglePublish(formData: FormData) {
   if (!row) return;
   await db.update(articles).set({ isPublished: !row.isPublished }).where(eq(articles.id, id));
   await recountCluster(row.clusterId);
-  await refreshPublic(row.slug, { shown: true, clusterIds: [row.clusterId] });
+  await refreshPublic(row.slug, { shown: true, clusterIds: [row.clusterId], articleId: id });
 }
 
 export interface ActionResult {
@@ -150,7 +164,7 @@ export async function saveArticle(_prev: ActionResult | null, formData: FormData
     .where(eq(articles.id, id));
   const shown = (published === "on") !== current.isPublished;
   if (shown) await recountCluster(current.clusterId);
-  await refreshPublic(current.slug, { shown, clusterIds: [current.clusterId] });
+  await refreshPublic(current.slug, { shown, clusterIds: [current.clusterId], articleId: id });
   return { ok: true, message: dropReaderTitle ? "Хадгаллаа. AI-ийн энгийн гарчгийг хасав: уншигчид таны гарчгийг харна." : "Хадгаллаа." };
 }
 

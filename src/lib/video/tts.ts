@@ -93,3 +93,25 @@ export async function speak(opts: {
   const rate = Number(/rate=(\d+)/.exec(audio.mimeType ?? "")?.[1] ?? 24_000);
   return pcmToWav(raw, rate);
 }
+
+/** Letters a second of the dry-run stand-in voice: a normal speaking pace (plausibleTake: 9–28). */
+export const REHEARSAL_LETTERS_PER_S = 15;
+
+/**
+ * A stand-in voice for `video:make --dry-run`: a quiet 220 Hz tone as long as each sentence would
+ * take to say, with the sentence starts known. A dry run used to call ElevenLabs or Gemini TTS,
+ * spending money or credits it never logged (audit R-1); the layout and render are still tested.
+ */
+export function rehearsalVoice(says: string[], sampleRate = 24_000): { wav: Buffer; starts: number[] } {
+  const starts: number[] = [];
+  let t = 0;
+  const lengths = says.map((s) => Math.max(0.6, s.replace(/[^\p{L}\p{N}]/gu, "").length / REHEARSAL_LETTERS_PER_S));
+  for (const len of lengths) {
+    starts.push(Number(t.toFixed(3)));
+    t += len;
+  }
+  const samples = Math.ceil(t * sampleRate);
+  const pcm = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) pcm.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / sampleRate) * 1_600), i * 2);
+  return { wav: pcmToWav(pcm, sampleRate), starts };
+}

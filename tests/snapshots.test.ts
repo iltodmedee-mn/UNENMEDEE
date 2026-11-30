@@ -74,17 +74,40 @@ describe("writeSnapshots (PGlite, demo data)", () => {
     assert.equal(await forgetHashes([]), 0);
   });
 
+  it("a list page carries its own date and archive days, and is rebuilt once when the day turns (audit 15)", async () => {
+    const { writeSnapshots } = await import("@/lib/snapshot-writer");
+    const now = new Date();
+    await writeSnapshots(now);
+    assert.deepEqual(await writeSnapshots(new Date(now.getTime() + 60_000)), [], "same day, same lists: nothing to rebuild");
+    const r = (await db.execute(sql`select data from feed_snapshots where key = 'feed:all'`)).rows[0] as { data: { builtAt: string; data: { archiveDays: unknown[] } } };
+    assert.ok(Array.isArray(r.data.data.archiveDays) && r.data.data.archiveDays.length > 0, "archive days stored with the list");
+    const tomorrow = await writeSnapshots(new Date(now.getTime() + 86_400_000));
+    assert.ok(tomorrow.length > 0, "the next day rebuilds the lists once (the date line)");
+  });
+
   it("clusters are purged only after a cluster changed (audit P-1)", async () => {
     const { clustersChangedSince, rememberClusters } = await import("@/lib/snapshot-writer");
     const first = await clustersChangedSince();
     assert.equal(first.changed, true, "never purged before");
     await rememberClusters(first.state);
     assert.equal((await clustersChangedSince()).changed, false, "nothing changed since");
-    await db.execute(sql`insert into clusters (title, updated_at) values ('new', now() + interval '1 second')`);
+    assert.ok(first.tags.includes("cluster-pages"), "no earlier state: every cluster page once");
+    const [{ id }] = (await db.execute(sql`insert into clusters (title, updated_at) values ('new', now() + interval '1 second') returning id`)).rows as { id: number }[];
     const next = await clustersChangedSince();
     assert.equal(next.changed, true, "a new cluster");
+    // Only the list and the new cluster's pages, not every clustered article page (audit 14).
+    assert.deepEqual(next.tags, ["clusters", `cluster-${id}`]);
     await rememberClusters(next.state);
     await db.execute(sql`delete from clusters where title = 'new'`);
-    assert.equal((await clustersChangedSince()).changed, true, "a deleted cluster");
+    const gone = await clustersChangedSince();
+    assert.equal(gone.changed, true, "a deleted cluster");
+    assert.ok(gone.tags.includes("cluster-pages"), "a deletion purges every cluster page");
+    await rememberClusters(gone.state);
+    await db.execute(sql`insert into clusters (title, updated_at) values ('keep', now() + interval '2 second')`);
+    await rememberClusters((await clustersChangedSince()).state);
+    // A deletion and a new cluster in one run keep the count: the sum of ids still tells.
+    await db.execute(sql`delete from clusters where title = 'keep'`);
+    await db.execute(sql`insert into clusters (title, updated_at) values ('newer', now() + interval '3 second')`);
+    assert.ok((await clustersChangedSince()).tags.includes("cluster-pages"));
   });
 });

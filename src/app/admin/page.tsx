@@ -170,7 +170,7 @@ const ubToday = () => ubDateKey(Date.now());
 
 /** Received donations: add one as it arrives in the bank, delete a mistyped one. */
 async function DonationsSection() {
-  const { rows, count, totalMnt, monthMnt } = await getDonations(20);
+  const { rows, count, totalMnt, monthMnt } = await getDonations(20, true);
   return (
     <section className="flex flex-col gap-3 rounded-2xl bg-primary p-5 ring-1 ring-secondary ring-inset">
       <h2 className="text-md font-semibold text-primary">Ирсэн хандив (ил тод тайланд нийтлэгдэнэ)</h2>

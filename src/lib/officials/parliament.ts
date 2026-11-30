@@ -5,9 +5,16 @@ import { politeFetch } from "@/lib/scraper/http";
 /**
  * parliament.mn public API (the same one its React site calls): the current roster and each
  * member's detail page, which links straight to their ХАСХОМ declaration (`hom_url`).
+ *
+ * The site moved to a new app on 2026-11-27 and dropped `/api/parliament_members_list/` and
+ * `/api/parliament_member/detail/{id}/` (404). The new app calls `/api/parliament/members/` and
+ * `/api/parliament/members/{id}/` with the same fields, except that a member's detail no longer
+ * carries `election_results`: those moved to `/api/election/members/{id}/results/`
+ * (`electionResultsUrl`, not read yet; a detail without them keeps the stored constituency).
  */
-export const ROSTER_URL = "https://parliament.mn/api/parliament_members_list/";
-export const memberDetailUrl = (id: number) => `https://parliament.mn/api/parliament_member/detail/${id}/`;
+export const ROSTER_URL = "https://parliament.mn/api/parliament/members/";
+export const memberDetailUrl = (id: number) => `https://parliament.mn/api/parliament/members/${id}/`;
+export const electionResultsUrl = (id: number) => `https://parliament.mn/api/election/members/${id}/results/`;
 export const memberProfileUrl = (id: number) => `https://parliament.mn/member/${id}`;
 
 const Position = z.object({

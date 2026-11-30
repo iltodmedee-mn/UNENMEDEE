@@ -10,6 +10,16 @@ export interface MentionArticle {
 }
 
 /** One notification per subscription: its followed MPs named in the new articles. */
+/**
+ * The short names to look up in `politicians` for these articles: each as written and with the
+ * space after the initial removed, since the roster stores "Д.Ганмаа" and an article may say
+ * "Д. Ганмаа" (audit P-9 / B-15: the lookup used the raw form and missed it).
+ */
+export function mentionLookupNames(articles: { people: unknown[] }[]): string[] {
+  const raw = articles.flatMap((a) => a.people).filter((n): n is string => typeof n === "string" && n.trim().length > 0);
+  return [...new Set(raw.flatMap((n) => [n, normShort(n)]))];
+}
+
 export function mentionAlerts(
   articles: MentionArticle[],
   /** Every politician, inactive ones included: a former member's namesake is not attributable either. */

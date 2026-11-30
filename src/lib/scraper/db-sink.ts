@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 
 import type { DB } from "@/db";
 import { articles, seenUrls, sources } from "@/db/schema";
@@ -147,35 +147,6 @@ export function createDbSink(db: DB, options: SinkOptions = {}): ArticleSink {
             return "duplicate";
           }
         }
-        // The same notice posted again by this source (see REPOST_DAYS): only rows with this exact
-        // title (or that title cut with "…") are read, so the check costs a few KB at most. opendata.gov.mn has its own weekly rule above.
-        if (source.domain !== RELISTING_DOMAIN) {
-          // The date the row will be stored with: a future date is an event date, stored as "found now".
-          const at = (item.publishedAt && !isFutureDate(item.publishedAt) ? item.publishedAt : new Date()).getTime();
-          const span = REPOST_DAYS * 86_400_000;
-          const newTitle = unshoutTitle(item.title).slice(0, 500);
-          const candidates = await db
-            .select({ title: articles.title, text: articles.cleanContent })
-            .from(articles)
-            .where(
-              and(
-                eq(articles.sourceId, source.id),
-                sql`left(${articles.title}, ${TITLE_PREFIX}) = ${newTitle.slice(0, TITLE_PREFIX)}`,
-                eq(articles.isPublished, true),
-                gte(articles.publishedAt, new Date(at - span)),
-                lte(articles.publishedAt, new Date(at + span)),
-              ),
-            )
-            // The exact title first: more than 10 rows sharing the 40-character prefix must not push it out.
-            .orderBy(sql`${articles.title} = ${newTitle} desc`, desc(articles.publishedAt))
-            .limit(10);
-          // Compared as stored: the row keeps at most MAX_STORED_CHARS of its text.
-          const body = truncate(item.text, MAX_STORED_CHARS);
-          if (candidates.some((r) => r.text && sameTitle(r.title, newTitle) && bodySimilarity(r.text, body) >= REPOST_SIMILARITY)) {
-            await remember();
-            return "duplicate";
-          }
-        }
         let title = item.title;
         let siteTitle = isGenericTitle(title, [source.name]);
         if (!siteTitle && !repeatsTitles(source.domain)) {
@@ -206,6 +177,39 @@ export function createDbSink(db: DB, options: SinkOptions = {}): ArticleSink {
             .from(articles)
             .where(and(eq(articles.sourceId, source.id), eq(articles.publishedAt, publishedAt)));
           if ((same[0]?.n ?? 0) >= SHARED_DATE_ROWS) publishedAt = null;
+        }
+        // The same notice posted again by this source (see REPOST_DAYS), checked with the title and
+        // date the row would be stored with (audit 10: the check ran before a site title became the
+        // first sentence and before a stray date stamp was dropped). The headline as scraped is
+        // tried too: a second post under a used title reads as a "site title" above. Only rows
+        // sharing the first TITLE_PREFIX characters are read, counted by Postgres on both sides (a
+        // JS slice counts UTF-16 units: an emoji in the title split the prefix). opendata.gov.mn
+        // has its own weekly rule above.
+        if (source.domain !== RELISTING_DOMAIN) {
+          const at = (publishedAt ?? new Date()).getTime();
+          const span = REPOST_DAYS * 86_400_000;
+          const titles = [...new Set([title.slice(0, 500), unshoutTitle(item.title).slice(0, 500)])];
+          const candidates = await db
+            .select({ title: articles.title, text: articles.cleanContent })
+            .from(articles)
+            .where(
+              and(
+                eq(articles.sourceId, source.id),
+                or(...titles.map((t) => sql`left(${articles.title}, ${TITLE_PREFIX}) = left(${t}, ${TITLE_PREFIX})`)),
+                eq(articles.isPublished, true),
+                gte(articles.publishedAt, new Date(at - span)),
+                lte(articles.publishedAt, new Date(at + span)),
+              ),
+            )
+            // An exact title first: more than 10 rows sharing the prefix must not push it out.
+            .orderBy(sql`${articles.title} in (${sql.join(titles.map((t) => sql`${t}`), sql`, `)}) desc`, desc(articles.publishedAt))
+            .limit(10);
+          // Compared as stored: the row keeps at most MAX_STORED_CHARS of its text.
+          const body = truncate(item.text, MAX_STORED_CHARS);
+          if (candidates.some((r) => r.text && titles.some((t) => sameTitle(r.title, t)) && bodySimilarity(r.text, body) >= REPOST_SIMILARITY)) {
+            await remember();
+            return "duplicate";
+          }
         }
         const meta = { ...item.meta, ...(publishedAt ? {} : { date_unknown: true }) };
         const inserted = await db

@@ -11,6 +11,7 @@ import { parseArgs } from "node:util";
 
 import { closeDb, getDb, hasDatabase } from "@/db";
 import { indicatorSnapshots } from "@/db/schema";
+import { purgeIndicators } from "@/lib/purge-request";
 import { fetchMacroSnapshot } from "@/lib/mongolbank/client";
 import { errorDetail } from "@/lib/log-safe";
 
@@ -32,6 +33,7 @@ async function main() {
   if (dryRun) return;
   const row = { key: "mongolbank", data: snap, asOf, updatedAt: new Date() };
   await getDb().insert(indicatorSnapshots).values(row).onConflictDoUpdate({ target: indicatorSnapshots.key, set: row });
+  await purgeIndicators(["mongolbank"]);
   console.log(`🏦 Stored (${JSON.stringify(snap).length} B).`);
 }
 

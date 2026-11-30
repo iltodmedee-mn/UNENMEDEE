@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { parseDateValue } from "../dates";
 import { htmlFragmentToText, MIN_ARTICLE_CHARS, plainTitle } from "../extractor";
 import { politeFetch, readJsonLimited } from "../http";
 import type { ScrapedItem } from "../types";
@@ -36,12 +37,12 @@ export function parliamentArticleToScraped(a: ParliamentArticle): ScrapedItem | 
     .join("\n");
   const text = header ? `${header}\n\n${body}` : body;
   if (body.length < MIN_ARTICLE_CHARS) return null;
-  const date = a.published_at ? new Date(a.published_at) : null;
+  const date = parseDateValue(a.published_at);
   return {
     url: `https://parliament.mn/parliament-news/detail/${encodeURIComponent(a.slug)}`,
     title: plainTitle(a.title),
     text,
-    publishedAt: date && !Number.isNaN(date.getTime()) ? date : null,
+    publishedAt: date,
   };
 }
 

@@ -23,10 +23,14 @@ export interface LegalAct {
   addedAt: Date | null;
 }
 
-/** "2026-10-21 Лхагва" → midnight Ulaanbaatar time. */
+/**
+ * "2026-10-21 Лхагва" → that day as a day-level stamp (UTC midnight, `isDayLevel`): the list gives
+ * no time. Midnight in Ulaanbaatar was 16:00 UTC the day before, a "timed" stamp of a time nobody
+ * wrote (audit B-9).
+ */
 function groupDate(label: string): Date | null {
   const m = label.match(/(\d{4})-(\d{2})-(\d{2})/);
-  return m ? new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00+08:00`) : null;
+  return m ? new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`) : null;
 }
 
 export function parseLegalinfoList(html: string): LegalAct[] {

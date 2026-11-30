@@ -70,7 +70,8 @@ async function runSample() {
     await consoleUsageLogger(r);
     if (stored) await stored(r).catch((err: unknown) => console.log(`::warning::usage not logged: ${errorDetail(err, 300)}`));
   };
-  const out = await analyzeArticle(SAMPLE, { log, forceDeep: values.deep });
+  // The same budget and daily caps as a pipeline run (audit R-6): a sample is a paid call like any other.
+  const out = await analyzeArticle(SAMPLE, { log, forceDeep: values.deep, ...(hasDatabase() ? { budget: dbBudgetGuard(getDb()) } : {}) });
   console.log(`\nTier 1 via ${out.tier1Provider}:`);
   console.log(JSON.stringify(out.tier1, null, 2));
   if (out.tier2) {
@@ -213,16 +214,18 @@ async function main() {
         continue;
       }
       const err = r.reason;
+      // `continue`, not `break`: a sibling later in this batch may have been analysed already, and
+      // it must still be counted and clustered (audit R-6). The message is printed once.
       if (err instanceof AIUnavailableError && err.budgetExhausted) {
-        console.log(`⏸  AI limit reached (${err.attempts[0]?.split("limit: ")[1]?.replace(/\)$/, "") ?? "budget"}). Remaining articles wait for the next run.`);
+        if (!budgetStop) console.log(`⏸  AI limit reached (${err.attempts[0]?.split("limit: ")[1]?.replace(/\)$/, "") ?? "budget"}). Remaining articles wait for the next run.`);
         budgetStop = true;
-        break;
+        continue;
       }
       if (err instanceof AIUnavailableError && err.attempts.length === 0) {
-        console.error(`✗ ${err.message}`);
+        if (!budgetStop) console.error(`✗ ${err.message}`);
         process.exitCode = 1;
         budgetStop = true; // no provider configured: stop, but still cluster what was analysed
-        break;
+        continue;
       }
       if (!(err instanceof AIUnavailableError)) {
         // Not a provider problem: a bug in processArticle or a database error. It used to print

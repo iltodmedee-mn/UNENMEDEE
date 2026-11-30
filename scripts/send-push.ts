@@ -14,16 +14,17 @@ import "dotenv/config";
 import "@/lib/runtime-banner";
 import { parseArgs } from "node:util";
 
-import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
 import { closeDb, getDb, hasDatabase } from "@/db";
 import { appSettings, articles, digests, politicians, pushSubscriptions } from "@/db/schema";
 import { advanceMarker, rewindMarker } from "@/lib/claims";
-import { mentionAlerts } from "@/lib/officials/follow-alerts";
+import { mentionAlerts, mentionLookupNames } from "@/lib/officials/follow-alerts";
 import { selectPushCandidates } from "@/lib/push/news-selection";
 import { digestPayload, newsPayload, type PushPayload } from "@/lib/push/core";
 import { sendToAll, sendToEndpoint } from "@/lib/push/server";
 import { errorDetail, oneLine } from "@/lib/log-safe";
+import { postable } from "@/lib/story-rules";
 
 const { values } = parseArgs({
   options: {
@@ -62,7 +63,9 @@ async function sendMentionAlerts(dryRun: boolean) {
   const rows = await db
     .select({ id: articles.id, slug: articles.slug, title: articles.title, people: sql<string[]>`coalesce(${articles.extractedEntities}->'people', '[]'::jsonb)` })
     .from(articles)
-    .where(and(eq(articles.isPublished, true), isNotNull(articles.tldrSummary), isNull(articles.mentionNotifiedAt), gte(articles.publishedAt, new Date(Date.now() - 24 * 3_600_000))))
+    // `postable` like the news push: published, AI-summarized and dated (an undated old page found
+    // today is not news about the member, audit R-6).
+    .where(and(postable, isNull(articles.mentionNotifiedAt), gte(articles.publishedAt, new Date(Date.now() - 24 * 3_600_000))))
     .orderBy(sql`${articles.importanceScore} desc nulls last`)
     .limit(200);
   if (!rows.length) return;
@@ -73,7 +76,7 @@ async function sendMentionAlerts(dryRun: boolean) {
   // Only the members these articles name, former ones included (a short name shared across terms is
   // never attributed), and only when someone follows a member: the whole roster on every run was
   // the second-largest Supabase read (Nov 2026 audit P-9, docs/USAGE.md).
-  const names = subs.length ? [...new Set(rows.flatMap((r) => r.people).filter((n): n is string => typeof n === "string" && n.length > 0))] : [];
+  const names = subs.length ? mentionLookupNames(rows) : [];
   const pols = names.length
     ? await db.select({ id: politicians.id, shortName: politicians.shortName, isActive: politicians.isActive }).from(politicians).where(inArray(politicians.shortName, names))
     : [];
@@ -109,7 +112,14 @@ async function main() {
     console.log("🔕 Another run already sent this digest.");
     return;
   }
-  const res = await sendToAll(db, plan.payloads);
+  let res: Awaited<ReturnType<typeof sendToAll>>;
+  try {
+    res = await sendToAll(db, plan.payloads);
+  } catch (err) {
+    // A throw after the claim must give the digest back too, or it is never sent (audit R-6).
+    if ("digestId" in plan && plan.digestId !== null) await rewindMarker(db, LAST_DIGEST_KEY, plan.digestId, Number(plan.previous ?? 0));
+    throw err;
+  }
   const allFailed = res.sent === 0 && res.failed > 0;
   // Mark as notified once something was delivered, or with zero subscribers (future subscribers
   // should not get a backlog). A run where every send failed leaves it for the next run.

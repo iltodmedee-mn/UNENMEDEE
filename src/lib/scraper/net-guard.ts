@@ -139,6 +139,19 @@ export const publicDispatcher = new Agent({
   },
 });
 
+/**
+ * The same public-only dispatcher without certificate verification, for the browser pass's
+ * requests to a host on `tls_broken_hosts` only (audit S-3: Chromium used to skip verification for
+ * every host, browser-wide). The address check still runs at connect time.
+ */
+export const exemptPublicDispatcher = new Agent({
+  connect: (opts, callback) => {
+    if (isBlockedHostLiteral(opts.hostname)) return callback(new PrivateDestinationError(opts.hostname), null);
+    return exemptConnect(opts, callback);
+  },
+});
+const exemptConnect = buildConnector({ lookup: publicLookup, rejectUnauthorized: false } as buildConnector.BuildOptions);
+
 /** fetch() restricted to public destinations (same API as the global fetch). */
 export const publicFetch = ((input: string | URL, init: RequestInit = {}) =>
   undiciFetch(input, { ...(init as object), dispatcher: publicDispatcher }) as unknown as Promise<Response>) as typeof fetch;

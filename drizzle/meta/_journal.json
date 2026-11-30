@@ -204,6 +204,13 @@
       "when": 1795659324974,
       "tag": "0028_donation_note_public",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796010253447,
+      "tag": "0029_audit_indexes",
+      "breakpoints": true
     }
   ]
 }

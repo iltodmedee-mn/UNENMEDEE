@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { allAreas, constituencyAreas, parseFollows } from "@/lib/officials/follow";
-import { mentionAlerts } from "@/lib/officials/follow-alerts";
+import { mentionAlerts, mentionLookupNames } from "@/lib/officials/follow-alerts";
 
 describe("Миний гишүүн", () => {
   it("splits constituencies into areas", () => {
@@ -51,6 +51,8 @@ describe("Миний гишүүн", () => {
       { id: 1, shortName: "Б.Бейсен" },
     ];
     assert.equal(mentionAlerts([{ slug: "d", title: "x", people: ["Д. Ганмаа"] }], [{ id: 7, shortName: "Д.Ганмаа" }], [{ endpoint: "e", follows: [7] }]).length, 1, "audit B-15");
+    // The roster lookup in send-push asks for both spellings, so "Д.Ганмаа" is found at all (audit P-9).
+    assert.deepEqual(mentionLookupNames([{ people: ["Д. Ганмаа", "Б.Бат", 5, ""] }]).sort(), ["Б.Бат", "Д. Ганмаа", "Д.Ганмаа"].sort());
     assert.deepEqual(mentionAlerts(articles, pols, [{ endpoint: "e1", follows: [110] }, { endpoint: "e2", follows: [111, 1] }]), []);
   });
 });

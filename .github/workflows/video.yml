@@ -90,6 +90,14 @@ jobs:
           ELEVENLABS_PLAN_USD: ${{ vars.ELEVENLABS_PLAN_USD }}
           AI_MONTHLY_BUDGET_USD: ${{ vars.AI_MONTHLY_BUDGET_USD }}
           AI_DAILY_BUDGET_USD: ${{ vars.AI_DAILY_BUDGET_USD }}
+          GEMINI_PRICE_IN: ${{ vars.GEMINI_PRICE_IN }}
+          GEMINI_PRICE_OUT: ${{ vars.GEMINI_PRICE_OUT }}
+          GEMINI_DAILY_MAX_CALLS: ${{ vars.GEMINI_DAILY_MAX_CALLS }}
+          ELEVENLABS_PRICE_IN: ${{ vars.ELEVENLABS_PRICE_IN }}
+          ELEVENLABS_PRICE_OUT: ${{ vars.ELEVENLABS_PRICE_OUT }}
+          ELEVENLABS_DAILY_MAX_CALLS: ${{ vars.ELEVENLABS_DAILY_MAX_CALLS }}
+          ELEVENLABS_MODEL: ${{ vars.ELEVENLABS_MODEL }}
+          VIDEO_MUSIC: ${{ vars.VIDEO_MUSIC }}
           # Inputs reach the script only through env vars (no injection).
           IN_GOOD: ${{ inputs.good }}
           IN_KIND: ${{ inputs.kind }}

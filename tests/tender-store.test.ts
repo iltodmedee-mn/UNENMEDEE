@@ -157,3 +157,16 @@ describe("upsertTenders (PGlite)", () => {
     await db.execute(sql`delete from indicator_snapshots where key in ('officials_companies', ${COMPANY_MATCHES_KEY})`);
   });
 });
+
+describe("company owners come from shares and lenders (audit B-14)", () => {
+  it("a matched lender company names the member who declared it, once", async () => {
+    const { ownersFrom } = await import("@/lib/procurement/company-matches");
+    const owners = ownersFrom([
+      { id: 1, shortName: "Б.Бат", details: { stocks: "Бодит чадал ХХК", lenders: "Номин трейд ХХК, Хаан банк" } },
+      { id: 2, shortName: "Д.Дорж", details: { stocks: "", lenders: "Бодит чадал ХХК, Бодитчадал ХХК" } },
+      { id: 3, shortName: "С.Сараа", details: null },
+    ]);
+    assert.deepEqual(owners.get("номинтрейд")?.owners, [{ id: 1, shortName: "Б.Бат" }]);
+    assert.deepEqual(owners.get("бодитчадал")?.owners.map((o) => o.id), [1, 2]);
+  });
+});

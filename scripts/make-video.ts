@@ -42,7 +42,7 @@ import { sceneHtml } from "@/lib/video/scene-html";
 import { CLAIM_LEASE_MS, dueSlot, kindsFor, slotStart, type VideoSlot } from "@/lib/video/schedule";
 import { buildTimeline, plausibleTake, sentenceStarts, speechBounds, type Timeline } from "@/lib/video/timing";
 import { CreditsRefused, describeSecret, elevenLabsFromEnv, speakElevenLabs } from "@/lib/video/elevenlabs";
-import { speak } from "@/lib/video/tts";
+import { rehearsalVoice, speak } from "@/lib/video/tts";
 import { errorDetail } from "@/lib/log-safe";
 
 /** The MP4 is kept this long for the platforms to fetch it from /reel, then cleared. */
@@ -138,12 +138,16 @@ async function main() {
   const guard = dbBudgetGuard(db);
   const log = dry ? consoleUsageLogger : dbUsageLogger(db);
   let voiced: { wav: Buffer; starts: number[] | null } | null = null;
-  if (!elevenKey) {
+  if (dry) {
+    // No paid voice in a dry run: its spend was never logged (audit R-1). A tone of the right length stands in.
+    voiced = rehearsalVoice(job.says);
+    console.log("   🎙 dry run: a stand-in tone, no TTS call");
+  } else if (!elevenKey) {
     // Only the shape of each secret, never its content.
     const shapes = `ELEVENLABS_API_KEY: ${describeSecret(process.env.ELEVENLABS_API_KEY)}; secret ELEVENLABS_VOICE_ID: ${describeSecret(process.env.ELEVENLABS_SECRET_VOICE_ID)}`;
     console.log(`::notice::No ElevenLabs key (a key starts with "sk_") reached this step (${shapes}): Gemini voices this video.`);
   }
-  if (elevenKey) {
+  if (!voiced && elevenKey) {
     try {
       const out = await speakElevenLabs({ says: job.says, apiKey: elevenKey, guard, log, voice: elevenVoice });
       console.log(`   🎙 ElevenLabs (${out.plan.reason})`);

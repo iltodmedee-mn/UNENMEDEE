@@ -3,7 +3,7 @@ import { largestAmount, tldrSentences } from "@/lib/format";
 import { jpegResponse } from "@/lib/jpeg";
 import { type FeedCard, hookCard } from "@/lib/og";
 import { formatShare, perPersonShare } from "@/lib/per-person";
-import { getArticleBySlug, getDigestById } from "@/lib/queries";
+import { getArticleCard, getDigestById } from "@/lib/queries";
 import { hookWords } from "@/lib/social/hook";
 import { canonicalImageQuery } from "@/lib/site";
 import { topicFor } from "@/lib/topics";
@@ -39,7 +39,7 @@ async function cardFor(params: URLSearchParams): Promise<FeedCard | null> {
   }
   const slug = params.get("a");
   if (slug && /^[\w-]{1,200}$/.test(slug)) {
-    const a = await getArticleBySlug(slug);
+    const a = await getArticleCard(slug);
     if (!a) return null;
     const amount = largestAmount(a.amounts);
     const share = perPersonShare(a.amounts);
@@ -49,7 +49,7 @@ async function cardFor(params: URLSearchParams): Promise<FeedCard | null> {
       kicker: topicFor(a.sourceDomain, a.sourceCategory, a.topic).label,
       words: hookWords(a.title),
       // "Танд хамаатай юу?" when the text says who it changes things for, else the first summary sentence.
-      sub: a.impact?.change ? `${a.impact.who ? `${a.impact.who}: ` : ""}${a.impact.change}` : tldrSentences(a.tldr, 1)[0],
+      sub: a.impact?.change ? `${a.impact.who ? `${a.impact.who}: ` : ""}${a.impact.change}` : tldrSentences(a.tldr ?? "", 1)[0],
       amount,
       share: share !== null ? formatShare(share) : null,
       fact: a.summaryFallback ? null : a.neutralityScore,

@@ -3,7 +3,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { appSettings, clusters, feedSnapshots } from "@/db/schema";
 import { errorLine } from "@/lib/log-safe";
-import { FEED_FILTERS, type FeedPageData, loadDigests, loadFeed, loadSiteStats } from "@/lib/queries";
+import { ubDateKey } from "@/lib/archive";
+import { ARCHIVE_LINK_DAYS, FEED_FILTERS, type FeedPageData, loadArchiveDays, loadDigests, loadFeed, loadSiteStats } from "@/lib/queries";
 import { contentHash, feedKey, FIRST_PAGE, SNAPSHOT_VERSION, snapshotTag } from "@/lib/snapshots";
 
 /**
@@ -14,12 +15,18 @@ import { contentHash, feedKey, FIRST_PAGE, SNAPSHOT_VERSION, snapshotTag } from 
  */
 export async function writeSnapshots(now = new Date()): Promise<string[]> {
   const db = getDb();
-  const [stats, [edition], [review], previous] = await Promise.all([
+  const [stats, [edition], [review], previous, days] = await Promise.all([
     loadSiteStats(),
     loadDigests("12h", 1),
     loadDigests("30d", 1),
     db.select({ key: feedSnapshots.key, hash: feedSnapshots.hash }).from(feedSnapshots),
+    loadArchiveDays(ARCHIVE_LINK_DAYS + 1),
   ]);
+  // The page's date line and archive links come with the list (audit 15: they kept every list page
+  // on a 3-hour clock). The day is in the hash so each page is rebuilt once when the day turns;
+  // the archive counts are not (like the site counters, they change every run).
+  const archiveDays = days.map((d) => ({ date: d.date, stories: d.stories }));
+  const today = ubDateKey(now.getTime());
   const before = new Map(previous.map((r) => [r.key, r.hash]));
   const changed: string[] = [];
   // One list that fails to load must not lose the tags already changed: their new hashes are
@@ -38,8 +45,8 @@ export async function writeSnapshots(now = new Date()): Promise<string[]> {
 
   async function writeOne(filter: (typeof FEED_FILTERS)[number]): Promise<string[]> {
     const stories = await loadFeed(filter, FIRST_PAGE);
-    const data: FeedPageData = { stories, stats, edition: edition ?? null, review: review ?? null };
-    const hash = contentHash({ stories, edition: data.edition, review: data.review });
+    const data: FeedPageData = { stories, stats, edition: edition ?? null, review: review ?? null, archiveDays };
+    const hash = contentHash({ stories, edition: data.edition, review: data.review, today });
     const key = feedKey(filter);
     const value = { v: SNAPSHOT_VERSION, builtAt: now.toISOString(), data };
     await db
@@ -51,21 +58,51 @@ export async function writeSnapshots(now = new Date()): Promise<string[]> {
 }
 
 const CLUSTERS_SEEN_KEY = "clusters_purged_state";
+/** More changed clusters than this in one run: purge every cluster page at once instead. */
+export const MAX_CLUSTER_TAGS = 30;
 
 /**
- * Whether any cluster was created, refreshed or deleted since the last purge of the "clusters" tag,
- * and the state to store once that purge went through. Every run used to purge "clusters"
- * whatever happened, which expired every clustered article page and every cluster page 48 times a
- * day for crawlers to render again (Nov 2026 audit P-1); most runs change no cluster at all.
+ * Which cluster caches to purge since the last purge, and the state to store once it went through.
+ * Every run used to purge "clusters" whatever happened, which expired every clustered article page
+ * and every cluster page 48 times a day (Nov 2026 audit P-1); then one changed cluster still did
+ * the same (audit 14). Now the list ("clusters") and only the changed clusters' pages
+ * (`cluster-<id>`) are purged. A deleted cluster, an unreadable earlier state or too many changes
+ * purge every cluster page ("cluster-pages").
+ *
+ * State: `count|max(updated_at)|max(id)|sum(id)`. A deletion shows as a sum of ids that the new
+ * ids since the last state do not explain.
  */
-export async function clustersChangedSince(): Promise<{ changed: boolean; state: string }> {
+export async function clustersChangedSince(): Promise<{ changed: boolean; state: string; tags: string[] }> {
   const db = getDb();
   const [[row], [seen]] = await Promise.all([
-    db.select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${clusters.updatedAt})::text` }).from(clusters),
+    db
+      .select({
+        n: sql<number>`count(*)::int`,
+        at: sql<string | null>`max(${clusters.updatedAt})::text`,
+        maxId: sql<number>`coalesce(max(${clusters.id}), 0)::int`,
+        sumId: sql<string>`coalesce(sum(${clusters.id}), 0)::text`,
+      })
+      .from(clusters),
     db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, CLUSTERS_SEEN_KEY)),
   ]);
-  const state = `${row?.n ?? 0}|${row?.at ?? ""}`;
-  return { changed: seen?.value !== state, state };
+  const state = `${row?.n ?? 0}|${row?.at ?? ""}|${row?.maxId ?? 0}|${row?.sumId ?? "0"}`;
+  if (seen?.value === state) return { changed: false, state, tags: [] };
+  const [, prevAt, prevMax, prevSum] = (seen?.value ?? "").split("|");
+  const everyPage = { changed: true, state, tags: ["clusters", "cluster-pages"] };
+  // No earlier state, or the old two-field one: purge everything once.
+  if (prevSum === undefined || prevMax === undefined) return everyPage;
+  const [added] = await db
+    .select({ sum: sql<string>`coalesce(sum(${clusters.id}), 0)::text` })
+    .from(clusters)
+    .where(sql`${clusters.id} > ${Number(prevMax)}`);
+  if (BigInt(prevSum) + BigInt(added?.sum ?? "0") !== BigInt(row?.sumId ?? "0")) return everyPage;
+  const changedIds = await db
+    .select({ id: clusters.id })
+    .from(clusters)
+    .where(prevAt ? sql`${clusters.updatedAt} > ${prevAt}::timestamptz or ${clusters.id} > ${Number(prevMax)}` : undefined)
+    .limit(MAX_CLUSTER_TAGS + 1);
+  if (changedIds.length > MAX_CLUSTER_TAGS) return everyPage;
+  return { changed: true, state, tags: ["clusters", ...changedIds.map((c) => `cluster-${c.id}`)] };
 }
 
 /** Stored after the "clusters" purge succeeded, so the next run purges only after a new change. */

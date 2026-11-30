@@ -35,6 +35,18 @@ describe("spokenText: the forms a speech model misreads become words", () => {
     assert.equal(spokenText("91 хувьд хүрлээ"), "91 хувьд хүрлээ");
     assert.equal(spokenText("2026 оны 1 250.5 тэрбум"), "2026 оны нэг их наяд хоёр зуун тавин нэгэн тэрбум", "audit B-6");
     assert.equal(spokenText("10-р сарын 1 100 айл"), "аравдугаар сарын 1 100 айл", "a day after a month stays a day");
+    // A grouped amount after "сарын" / "өдрийн" is one number, as after "оны" (audit B-6).
+    assert.equal(spokenText("11-р сарын 1 250.5 тэрбум"), "арван нэгдүгээр сарын нэг их наяд хоёр зуун тавин нэгэн тэрбум");
+    assert.equal(spokenText("Өнөөдрийн 1 250 сая"), spokenText("Өнөөдрийн 1250 сая"));
+  });
+
+  it("verifyImpactSpec refuses a split grouped amount and accepts a comma-grouped one", () => {
+    const spec = impactVideoSpec(pension)!;
+    const say = (text: string) => verifyImpactSpec({ ...spec, sentences: [{ ...spec.sentences[0], say: text }, ...spec.sentences.slice(1)] });
+    assert.ok(say("сарын 1 250 тэрбум төгрөг").some((p) => p.includes("split")), "a space-split group");
+    assert.ok(say("сарын 1 хоёр зуун тавин тэрбум").some((p) => p.includes("split")), "a digit left before words");
+    assert.deepEqual(say(spokenText("Төсөвт 1,250 сая төгрөг нэмнэ")), [], "a comma group becomes one number");
+    assert.deepEqual(say(spokenText("10-р сарын 1 100 айл")), [], "a day and a count stay apart");
   });
 
   it("says УИХ in full, with its case ending", () => {

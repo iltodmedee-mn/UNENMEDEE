@@ -34,6 +34,23 @@ describe("workflows read one configuration", () => {
     for (const n of ["GROQ_API_KEY", "GEMINI_FREE_TIER", "AI_TIER1_CHAIN", "AI_TIER2_CHAIN", "GROK_MODEL", "DEEPSEEK_PRICE_IN", "AI_DAILY_BUDGET_USD", "GROK_DAILY_MAX_CALLS"]) assert.ok(aiEnv.includes(n), n);
   });
 
+  it("forwards the price and daily cap of every provider the code reads (audit 8)", () => {
+    const src = (f: string) => readFileSync(join(import.meta.dirname, "..", "src", "lib", "ai", f), "utf8");
+    // DEFAULT_PRICES keys → <PROVIDER>_PRICE_IN/OUT (pricing.ts builds the names from the provider).
+    const block = src("pricing.ts").match(/const DEFAULT_PRICES[^{]*\{([\s\S]*?)\n\};/)![1];
+    const providers = [...block.matchAll(/^\s{2}([a-z]+):/gm)].map((m) => m[1]).filter((p) => p !== "ollama" && p !== "elevenlabs");
+    assert.ok(providers.includes("mistral") && providers.length >= 9, providers.join(","));
+    const caps = [...src("limits.ts").matchAll(/"([A-Z]+_DAILY_MAX_CALLS)"/g)].map((m) => m[1]).filter((n) => !/^(OLLAMA|ELEVENLABS)_/.test(n));
+    const wanted = [...providers.flatMap((p) => [`${p.toUpperCase()}_PRICE_IN`, `${p.toUpperCase()}_PRICE_OUT`]), ...caps];
+    for (const file of ["autonomous-news-pipeline.yml", "news-digest.yml", "maintenance.yml"]) {
+      const names = envNames(read(file));
+      const missing = wanted.filter((n) => !names.has(n));
+      assert.deepEqual(missing, [], `${file} lacks: ${missing.join(", ")}`);
+    }
+    const video = envNames(read("video.yml"));
+    for (const n of ["GEMINI_PRICE_IN", "GEMINI_PRICE_OUT", "GEMINI_DAILY_MAX_CALLS", "ELEVENLABS_PRICE_IN", "ELEVENLABS_PRICE_OUT", "ELEVENLABS_DAILY_MAX_CALLS", "ELEVENLABS_MODEL", "VIDEO_MUSIC"]) assert.ok(video.has(n), `video.yml lacks ${n}`);
+  });
+
   for (const file of ["news-digest.yml", "maintenance.yml"]) {
     it(`${file} reads every AI setting the pipeline reads (a re-analysis must reproduce the pipeline's result)`, () => {
       const names = envNames(read(file));

@@ -15,7 +15,7 @@ import { linkPeople } from "@/lib/officials/links";
 import { POPULATION_LABEL } from "@/lib/per-person";
 import { PROGRAMME } from "@/lib/promises";
 import { BUDGET_KIND_LABEL, findProject, KIND_LABEL, latestBudget, officialSpent, perPerson, projectLd, PROJECTS, sinceLabel, whenLabel } from "@/lib/projects";
-import { getPoliticianNames, search } from "@/lib/queries";
+import { getPoliticianNames, searchForProject } from "@/lib/queries";
 import { jsonLd, safeHttpUrl } from "@/lib/site";
 
 export function generateStaticParams() {
@@ -65,7 +65,7 @@ function Section({ id, title, note, children }: { id: string; title: string; not
 
 /** The project's recent news from our own archive (the same search as /search), inside Suspense. */
 async function RelatedNews({ phrase }: { phrase: string }) {
-  const results = await search(phrase).catch(() => ({ articles: [] }));
+  const results = await searchForProject(phrase).catch(() => ({ articles: [] }));
   const rows = results.articles.slice(0, 5);
   if (rows.length === 0) return <p className="text-sm text-tertiary">Манай архивт «{phrase}» гэсэн мэдээ одоогоор алга.</p>;
   return (
@@ -105,7 +105,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8 pb-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(projectLd(p)) }} />
-      <nav aria-label="Breadcrumb" className="label-mono normal-case text-tertiary">
+      <nav aria-label="Замын мөр" className="label-mono normal-case text-tertiary">
         <Link href="/" className="hover:underline">
           Нүүр
         </Link>{" "}

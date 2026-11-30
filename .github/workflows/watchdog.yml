@@ -12,9 +12,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  # Reads workflow states and scheduled run results (a disabled or always-red schedule is a problem).
-  actions: read
 
 jobs:
   health:
@@ -22,6 +19,15 @@ jobs:
     if: github.repository_owner == 'iltodmedee-mn'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Read-only: this job installs packages and runs a browser over the live site. The issue is
+    # written by `watchdog_issue` below, the only job with issues: write (audit 9).
+    permissions:
+      contents: read
+      # Reads workflow states and scheduled run results (a disabled or always-red schedule is a problem).
+      actions: read
+    outputs:
+      outcome: ${{ steps.health.outcome }}
+      level: ${{ steps.health.outputs.level }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,12 +92,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # The reports go to the issue job as an artifact (one day); a missing file there reads as
+      # "the check never ran".
+      - name: Hand the reports to the issue job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watchdog-state
+          path: |
+            health.txt
+            tax-rates.md
+          if-no-files-found: ignore
+          retention-days: 1
+
+  watchdog_issue:
+    needs: health
+    if: ${{ !cancelled() && github.repository_owner == 'iltodmedee-mn' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Read the reports
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: watchdog-state
+
       - name: Open or update the watchdog issue
         # Also when npm ci failed and the check never ran (health.txt is then empty).
-        if: ${{ !cancelled() && (steps.health.outcome != 'success' || steps.health.outputs.level == 'info') }}
+        if: ${{ needs.health.outputs.outcome != 'success' || needs.health.outputs.level == 'info' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          LEVEL: ${{ steps.health.outcome == 'success' && steps.health.outputs.level || 'urgent' }}
+          LEVEL: ${{ needs.health.outputs.outcome == 'success' && needs.health.outputs.level || 'urgent' }}
         run: |
           gh label create watchdog --color d73a4a --description "Automatic health check" 2>/dev/null || true
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
@@ -121,7 +156,7 @@ jobs:
       # opens, and a comment when a new story joins); moving RATES_CHECKED past them closes it.
       # tax-rates.md is written only when the check ran: no file = no change to the issue.
       - name: Open, update or close the tax-rates issue
-        if: ${{ !cancelled() && hashFiles('tax-rates.md') != '' }}
+        if: ${{ hashFiles('tax-rates.md') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -142,7 +177,7 @@ jobs:
           fi
 
       - name: Close the watchdog issue when healthy
-        if: ${{ steps.health.outcome == 'success' && steps.health.outputs.level == 'ok' }}
+        if: ${{ needs.health.outputs.outcome == 'success' && needs.health.outputs.level == 'ok' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

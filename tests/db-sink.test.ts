@@ -191,6 +191,33 @@ describe("db-sink storage rules (PGlite)", () => {
     assert.equal(await sink.save(src, item("f500", body("6216000999", "5016099"), { publishedAt: new Date(at.getTime() - (REPOST_DAYS + 1) * 86_400_000) })), "inserted");
   });
 
+  it("repost check: an emoji in the title prefix, a stray date stamp, a generic title (audit 10)", async () => {
+    const { createDbSink } = await import("@/lib/scraper/db-sink");
+    const year = new Date().getFullYear();
+    const id = Number((await rows(sql`insert into sources (name, domain, url_pattern, category) values ('Давхар мэдээ', 'repost2.gov.mn', 'https://repost2.gov.mn', 'ministry') returning id`))[0].id);
+    const src = { id, domain: "repost2.gov.mn", name: "Давхар мэдээ", urlPattern: "https://repost2.gov.mn" };
+    const sink = createDbSink(db);
+    const notice = (n: string) => `${year} оны 12 дугаар сарын ${n}-ний өдөр сургуулийн багш нарын дунд хиймэл оюун ухааны хичээлийн уралдаан зохион байгуулагдана. Бүртгэл нээлттэй. `.repeat(3);
+    // gov.mn's emoji titles: a JS slice(0, 40) and Postgres left(…, 40) counted different prefixes.
+    const emoji = "📚📝 1-10 дахь жилдээ ажиллаж байгаа багш нарын дунд зохион байгуулагдаж буй уралдаан";
+    assert.equal(await sink.save(src, { url: "https://repost2.gov.mn/e1", title: emoji, text: notice("1"), publishedAt: new Date(Date.now() - 3_600_000) }), "inserted");
+    assert.equal(await sink.save(src, { url: "https://repost2.gov.mn/e2", title: emoji, text: notice("2"), publishedAt: new Date(Date.now() - 1_800_000) }), "duplicate");
+
+    // A stray day stamp shared by 10+ rows is dropped (stored as "found now"): the repost is matched on that date.
+    const day = new Date(Date.UTC(year - 1, 0, 15));
+    for (let n = 0; n < 10; n++) {
+      await rows(sql`insert into articles (source_id, title, slug, original_url, content_hash, clean_content, published_at) values (${id}, ${`Хуучин ${n}`}, ${`huuchin-r2-${n}`}, ${`https://repost2.gov.mn/old/${n}`}, ${`r2${n}`.padEnd(64, "0")}, 'x', ${day})`);
+    }
+    const stamped = (n: string) => ({ url: `https://repost2.gov.mn/s${n}`, title: "Ус хангамжийн шугам засварын ажлын зар", text: `${year} оны ${n} дүгээр байрны ус хангамжийн шугамд засвар хийнэ, усгүй байх хугацаа 4 цаг. `.repeat(3), publishedAt: day });
+    assert.equal(await sink.save(src, stamped("1")), "inserted");
+    assert.equal(await sink.save(src, stamped("2")), "duplicate");
+
+    // A generic title (the site's own name) is replaced by the first sentence before storing.
+    const generic = (n: string) => ({ url: `https://repost2.gov.mn/g${n}`, title: "Давхар мэдээ", text: `${year} оны татварын тайлан хүлээн авах хугацаа сунгагдлаа. Шинэ хугацаа ${n} дүгээр сарын 20 хүртэл. `.repeat(3), publishedAt: new Date(Date.now() - 600_000) });
+    assert.equal(await sink.save(src, generic("1")), "inserted");
+    assert.equal(await sink.save(src, generic("2")), "duplicate");
+  });
+
   it("sameTitle: equal, or cut short with an ellipsis", async () => {
     const { sameTitle } = await import("@/lib/scraper/db-sink");
     const whole = "ГЕГ: 2026 оны эхний 10 сард манай улс 3.71 мян.Тонн ямааны самнасан ноолуур, 88.9 сая.Тн чулуун нүүрс экспортолжээ";

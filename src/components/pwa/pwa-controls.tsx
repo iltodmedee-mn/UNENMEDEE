@@ -72,7 +72,7 @@ function IosSteps({ inApp = false }: { inApp?: boolean }) {
       )}
       <Step n={first}>
         <span>
-          Safari-ийн доод хэсгийн <Share01 className="inline size-4 text-brand-secondary" aria-label="Share" /> товчийг дарна
+          Safari-ийн доод хэсгийн <Share01 className="inline size-4 text-brand-secondary" aria-label="Хуваалцах" /> товчийг дарна
         </span>
       </Step>
       <Step n={first + 1}>

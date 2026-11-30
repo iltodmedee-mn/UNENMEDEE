@@ -15,6 +15,7 @@ import { parseArgs } from "node:util";
 
 import { closeDb, getDb, hasDatabase } from "@/db";
 import { indicatorSnapshots } from "@/db/schema";
+import { purgeIndicators } from "@/lib/purge-request";
 import { errorDetail, oneLine } from "@/lib/log-safe";
 import { isOpen, openPetitions, parsePetitions, type Petition, PETITION_SITE, type PetitionsSnapshot } from "@/lib/participation/petitions";
 import { politeFetch } from "@/lib/scraper/http";
@@ -49,6 +50,7 @@ async function main() {
   if (dry) return;
   const row = { key: "petitions", data: snapshot, asOf: now.toISOString().slice(0, 10), updatedAt: now };
   await getDb().insert(indicatorSnapshots).values(row).onConflictDoUpdate({ target: indicatorSnapshots.key, set: row });
+  await purgeIndicators(["petitions"]);
 }
 
 main()

@@ -194,9 +194,11 @@ describe("platform post ledger (PGlite)", () => {
       await insertRow("facebook", "video", 13, null, 60_000);
       await insertRow("facebook", "video", 14, "unknown", 3_600_000);
       await insertRow("threads", "video", 15, "t-15", 3_600_000);
-      const ids = (cond: ReturnType<typeof sql>) => rows(sql`select v from generate_series(10, 16) v where ${cond} order by v`).then((r) => r.map((x) => Number(x.v)));
-      assert.deepEqual(await ids(sql`${neverPosted("facebook", "video", sql`v`)}`), [15, 16], "any row at all counts as taken");
-      assert.deepEqual(await ids(sql`${mayPost("facebook", "video", sql`v`)}`), [11, 15, 16], "a refusal below the limit may be retried; nothing else");
+      // A reservation from a run that died: offered again, so publishOnce marks it "unknown" (audit R-3).
+      await insertRow("facebook", "video", 17, null, ABANDONED_AFTER_MS + 60_000);
+      const ids = (cond: ReturnType<typeof sql>) => rows(sql`select v from generate_series(10, 17) v where ${cond} order by v`).then((r) => r.map((x) => Number(x.v)));
+      assert.deepEqual(await ids(sql`${neverPosted("facebook", "video", sql`v`)}`), [15, 16, 17], "any row counts as taken, except an abandoned reservation");
+      assert.deepEqual(await ids(sql`${mayPost("facebook", "video", sql`v`)}`), [11, 15, 16, 17], "a refusal below the limit may be retried, and an abandoned reservation is offered");
       assert.ok(await postedAt(db, "facebook", "video", 10));
       assert.equal(await postedAt(db, "facebook", "video", 11), null, "a refusal is not a post");
       assert.equal(await postedAt(db, "facebook", "video", 99), null);

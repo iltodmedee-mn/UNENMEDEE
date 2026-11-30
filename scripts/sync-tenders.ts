@@ -72,7 +72,7 @@ async function main() {
     console.log(`🗺 ${placed} lots on the money map.`);
     // The pages read these rows through an hour-long cache: purge them so a sync shows at once (Nov 11
     // 2026: /money stayed empty for an hour after the first map was stored).
-    await requestPurge(["indicator-money_map", "indicator-money_map_items", "indicator-tender_company_matches"]).catch((err: unknown) => console.log(`::warning::cache purge failed: ${errorLine(err)}`));
+    await requestPurge(["tenders", "indicator-money_map", "indicator-money_map_items", "indicator-tender_company_matches"]).catch((err: unknown) => console.log(`::warning::cache purge failed: ${errorLine(err)}`));
   } else {
     console.log("🗺 No lot added or changed: the company matches and the money map stay as stored.");
   }

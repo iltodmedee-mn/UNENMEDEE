@@ -69,6 +69,9 @@ describe("donation rules (Nov 2026)", () => {
     assert.equal(maskNote("shop.mn-ээс"), MASK);
     assert.equal(maskNote("жишээ.mn"), MASK, "a Cyrillic host name too (CodeRabbit on #343)");
     assert.equal(maskNote("манай жишээ.mn сайт"), `манай ${MASK} сайт`);
+    assert.equal(maskNote("shop.example.mn"), MASK, "every label of a host (audit 11)");
+    assert.equal(maskNote("үзээрэй a.b.c.example.com/x"), `үзээрэй ${MASK}`);
+    assert.equal(maskNote("Б.Б. амжилт"), "Б.Б. амжилт", "initials are not a host");
     assert.equal(maskNote("bat@gmail.com"), MASK);
     // Short numbers stay: amounts, years, a class.
     assert.equal(maskNote("2026 онд 10 000₮"), "2026 онд 10 000₮");

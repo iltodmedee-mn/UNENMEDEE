@@ -39,13 +39,24 @@ export async function computeCompanyOwners(db: DB): Promise<Map<string, CompanyO
     .innerJoin(politicians, eq(politicians.id, assetDeclarations.politicianId))
     .where(eq(politicians.isActive, true))
     .orderBy(assetDeclarations.politicianId, desc(assetDeclarations.year));
+  return ownersFrom(latest.map((m) => ({ id: m.id, shortName: m.shortName, details: m.details as Record<string, string> | null })));
+}
+
+/**
+ * Company key → the members who declare it, from both lists the companies sync looks up (shares and
+ * lenders): a matched lender company was shown with no owner (audit B-14). A member is listed once
+ * per company, even when it names it in both lists.
+ */
+export function ownersFrom(filings: { id: number; shortName: string; details: Record<string, string> | null }[]): Map<string, CompanyOwners> {
   const owners = new Map<string, CompanyOwners>();
-  for (const m of latest)
-    for (const o of declaredCompanies(m.details as Record<string, string> | null).stocks) {
+  for (const m of filings) {
+    const { stocks, lenders } = declaredCompanies(m.details);
+    for (const o of [...stocks, ...lenders]) {
       const e = owners.get(o.key) ?? { name: o.name, owners: [] };
-      e.owners.push({ id: m.id, shortName: m.shortName });
+      if (!e.owners.some((x) => x.id === m.id)) e.owners.push({ id: m.id, shortName: m.shortName });
       owners.set(o.key, e);
     }
+  }
   return owners;
 }
 

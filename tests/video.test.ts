@@ -456,3 +456,35 @@ describe("money video headlines", () => {
       assert.equal(weighsOrAccuses(t), true, t);
   });
 });
+
+describe("dry-run stand-in voice (audit R-1)", () => {
+  it("is as long as the sentences take to say, with their starts, and passes the take check", async () => {
+    const { rehearsalVoice } = await import("@/lib/video/tts");
+    const { plausibleTake } = await import("@/lib/video/timing");
+    const says = ["Махны үнэ нэг жилд 20 хувь өслөө.", "Таван жилийн өмнө 9 мянга байсан."];
+    const { wav, starts } = rehearsalVoice(says);
+    assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+    assert.equal(starts.length, 2);
+    assert.equal(starts[0], 0);
+    assert.ok(starts[1] > 1);
+    const seconds = (wav.length - 44) / 2 / 24_000;
+    assert.ok(plausibleTake(says.join(" "), seconds), `${seconds} s`);
+  });
+});
+
+describe("pipeline loops that must not stop early (audit R-6, R-9)", () => {
+  it("process-ai keeps counting a batch after a budget stop, and runSample spends through the budget guard", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../scripts/process-ai.ts", import.meta.url), "utf8");
+    const loop = src.slice(src.indexOf("const err = r.reason;"), src.indexOf("consecutiveProviderFailures >= batchSize * 2"));
+    assert.ok(loop.length > 0);
+    assert.doesNotMatch(loop, /\bbreak;/, "a break here skips siblings already analysed in this batch");
+    assert.match(src, /runSample[\s\S]*budget: dbBudgetGuard\(/);
+  });
+
+  it("render handles an ffmpeg stdin error, so a dead ffmpeg cannot crash before the slot is released", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../src/lib/video/render.ts", import.meta.url), "utf8");
+    assert.match(src, /ff\.stdin\.on\("error"/);
+  });
+});
