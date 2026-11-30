@@ -30,6 +30,14 @@ function safeMessage(message: string): string {
   return /^\s*Failed query:/.test(message) ? message.split("\n")[0] : message;
 }
 
+/**
+ * A token in a URL's query string: Graph API calls (Threads, Instagram token refresh) send it as
+ * `access_token=` in a GET, and a fetch error can echo the URL (audit S-10).
+ */
+export function redactTokens(text: string): string {
+  return text.replace(/(access_token|refresh_token|client_secret|fb_exchange_token)=[^&\s"'<>]+/gi, "$1=REDACTED");
+}
+
 /** The error chain as "name [code]: message ← cause …", one level per entry (newest first). */
 function chain(err: unknown): { line: string; body?: string }[] {
   const out: { line: string; body?: string }[] = [];
@@ -64,7 +72,7 @@ function safeJson(v: unknown): string {
  * reason in `cause`; `fetch failed` hides ECONNREFUSED there). Never throws.
  */
 export function errorLine(err: unknown, max = 300): string {
-  return oneLine(chain(err).map((c) => c.line).join(" ← "), max);
+  return oneLine(redactTokens(chain(err).map((c) => c.line).join(" ← ")), max);
 }
 
 /**
@@ -78,8 +86,8 @@ export function errorDetail(err: unknown, max = 2_000): string {
   const levels = chain(err);
   const lines: string[] = [];
   levels.forEach((l, i) => {
-    lines.push(oneLine(i ? `  ← ${l.line}` : l.line, 400));
-    if (l.body) lines.push(oneLine(`    body: ${l.body}`, 300));
+    lines.push(oneLine(redactTokens(i ? `  ← ${l.line}` : l.line), 400));
+    if (l.body) lines.push(oneLine(redactTokens(`    body: ${l.body}`), 300));
   });
   if (err instanceof Error && typeof err.stack === "string") {
     const frames = err.stack

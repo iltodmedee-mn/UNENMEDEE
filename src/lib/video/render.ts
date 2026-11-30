@@ -128,14 +128,19 @@ export async function renderVideo(opts: { html: string; wav: Buffer; timeline: T
     );
     let ffErr = "";
     ff.stderr.on("data", (d: Buffer) => (ffErr += d.toString()));
+    // ffmpeg dying mid-render closes its stdin: the EPIPE on the next write is an "error" event
+    // that, unhandled, crashed the process before the caller released its slot claim (audit R-9).
+    // The exit code below still rejects with ffmpeg's own message.
+    let pipeErr: Error | null = null;
+    ff.stdin.on("error", (e: Error) => (pipeErr ??= e));
     const done = new Promise<void>((resolve, reject) => {
       ff.on("error", reject);
       ff.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${ffErr.slice(-400)}`))));
     });
-    for (let i = 0; i < frames; i++) {
+    for (let i = 0; i < frames && !pipeErr; i++) {
       await page.evaluate((t) => (window as unknown as { render: (t: number) => void }).render(t), i / FPS);
       const jpg = await page.screenshot({ type: "jpeg", quality: 92 });
-      if (!ff.stdin.write(jpg)) await new Promise((r) => ff.stdin.once("drain", r));
+      if (!ff.stdin.write(jpg)) await Promise.race([new Promise((r) => ff.stdin.once("drain", r)), done.catch(() => undefined)]);
     }
     ff.stdin.end();
     await done;

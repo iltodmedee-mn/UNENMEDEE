@@ -6,7 +6,10 @@ import { extractArticle, htmlFragmentToText, MIN_ARTICLE_CHARS, parseDateValue, 
 import { findFeedUrl, harvestArticleLinks, harvestSectionLinks, isWordPress, parseFeed, sameSite, wordPressApiBase, wordPressPostsUrl, wordPressPostUrl } from "./links";
 import { oneLine } from "@/lib/log-safe";
 
-import { assertPublicHostLiteral, guardGotOptions, isPublicHost } from "./net-guard";
+import { fetch as undiciFetch } from "undici";
+
+import { type ExemptResponse, guardRoute, type RouteGuards } from "./browser-route";
+import { assertPublicHostLiteral, exemptPublicDispatcher, guardGotOptions, isPublicHost } from "./net-guard";
 import { applyTlsPolicy, certChecker, certValid, tlsExempt } from "./tls-exempt";
 import { getRobots, MAX_CRAWL_DELAY_MS, MIN_DOMAIN_DELAY_MS, politeHost, politeThrottle, type RobotsPolicy, USER_AGENT } from "./robots";
 import { isGenericTitle, looksLikeNavigation } from "./titles";
@@ -192,6 +195,13 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
     const u = new URL(url);
     if (u.protocol !== "https:" || tlsExempt(u, tlsBroken)) return true;
     return (await (u.port && u.port !== "443" ? certValid(u.hostname, { port: Number(u.port) }) : checkCert(u.hostname))) === true;
+  };
+  const routeGuards: RouteGuards = {
+    blockedTypes: BLOCKED_RESOURCES,
+    isPublicHost,
+    certTrusted,
+    exempt: (u) => tlsExempt(u, tlsBroken),
+    fetchExempt: fetchTlsExempt,
   };
   const states = new Map<number, SourceState>(
     sources.map((s) => [
@@ -401,9 +411,10 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
           headless: true,
           launchContext: {
             userAgent: USER_AGENT,
+            // No --ignore-certificate-errors (it was browser-wide): guardRoute verifies each host,
+            // and fetches a tls_broken_hosts host through Node for that host alone (audit S-3).
             launchOptions: {
               executablePath: chromiumExecutablePath(),
-              args: ["--ignore-certificate-errors"],
             },
           },
           preNavigationHooks: [
@@ -423,15 +434,9 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
                 seenUrls.push(r.url());
               });
               pageRequests.set(page, seenUrls);
-              // Heavy resources are skipped; a page's scripts must not reach a private address either.
-              await page.route("**/*", async (route) => {
-                const req = route.request();
-                if (BLOCKED_RESOURCES.has(req.resourceType())) return route.abort();
-                const { protocol, hostname } = new URL(req.url());
-                if ((protocol === "http:" || protocol === "https:") && !(await isPublicHost(hostname))) return route.abort("addressunreachable");
-                if (!(await certTrusted(req.url()))) return route.abort("failed");
-                return route.continue();
-              });
+              // Heavy resources are skipped; every request, redirect targets included, is checked
+              // before it reaches the network (browser-route.ts, audit S-3).
+              await page.route("**/*", (route) => guardRoute(route, routeGuards));
             },
           ],
           requestHandler: async ({ page, request, response }) => {
@@ -641,6 +646,25 @@ function articleRequest(state: { sourceId: number }, url: string, mode: Mode = "
  * page.route sees only the first URL of a redirect chain, so a 302 to 169.254.169.254 or to a
  * host with a forged certificate was followed and its text stored (Nov 2026 audit S-3).
  */
+/** At most this much of one browser request fetched through Node (a page, a script). */
+const EXEMPT_MAX_BYTES = 5 * 1024 * 1024;
+
+/** A request to a tls_broken_hosts host, for the browser: public-only, no verification, no redirect followed. */
+async function fetchTlsExempt(req: { url: string; method: string; headers: Record<string, string>; body: Buffer | null }): Promise<ExemptResponse> {
+  const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["host", "content-length", "connection"].includes(k.toLowerCase())));
+  const res = (await undiciFetch(req.url, {
+    method: req.method,
+    headers,
+    body: req.body && req.method !== "GET" && req.method !== "HEAD" ? req.body : undefined,
+    redirect: "manual",
+    dispatcher: exemptPublicDispatcher,
+    signal: AbortSignal.timeout(30_000),
+  })) as unknown as Response;
+  const body = Buffer.from(await res.arrayBuffer());
+  if (body.length > EXEMPT_MAX_BYTES) throw new Error(`${new URL(req.url).hostname}: response over ${EXEMPT_MAX_BYTES} bytes`);
+  return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body };
+}
+
 export async function firstUnsafeRequest(urls: string[], certTrusted: (url: string) => Promise<boolean>): Promise<string | null> {
   for (const u of new Set(urls)) {
     let parsed: URL;

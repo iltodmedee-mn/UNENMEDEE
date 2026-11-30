@@ -79,3 +79,17 @@ describe("content-based topics", async () => {
     assert.deepEqual([...out.entries()], [[12, "health"]]);
   });
 });
+
+describe("tokens in URLs never reach a log (audit S-10)", () => {
+  it("errorLine and errorDetail redact access_token and friends", async () => {
+    const { errorDetail, errorLine } = await import("@/lib/log-safe");
+    const err = new TypeError("fetch failed: GET https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token&access_token=THQWJabc123secret&x=1", {
+      cause: Object.assign(new Error("connect ECONNRESET https://graph.instagram.com/me?fields=id&access_token=IGQVJsecret"), { code: "ECONNRESET" }),
+    });
+    for (const out of [errorLine(err, 2000), errorDetail(err)]) {
+      assert.ok(!/THQWJabc123secret|IGQVJsecret/.test(out), out);
+      assert.ok(out.includes("access_token=REDACTED"));
+      assert.ok(out.includes("x=1"), "the rest of the URL stays");
+    }
+  });
+});

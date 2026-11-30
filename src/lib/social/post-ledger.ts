@@ -141,13 +141,21 @@ export async function publishOnce(db: DB, req: PublishRequest): Promise<PublishR
 
 // --- read side ---------------------------------------------------------------------------------
 
-/** SQL condition: no ledger row at all for this platform + kind + ref (any state counts as taken). */
-export const neverPosted = (platform: string, kind: PostKind, ref: unknown): SQL =>
-  sql`not exists (select 1 from ${socialPosts} where ${socialPosts.platform} = ${platform} and ${socialPosts.kind} = ${kind} and ${socialPosts.refId} = ${ref})`;
+/**
+ * A reservation with no post id older than ABANDONED_AFTER_MS: the selectors offer its ref again,
+ * so publishOnce sees it and marks it "unknown" with a warning (never posting it twice). Counted as
+ * taken, that recovery was unreachable and the row stayed silent for ever (audit R-3).
+ */
+const abandonedRow = (): SQL => sql`(${socialPosts.postId} is null and ${socialPosts.createdAt} < ${new Date(Date.now() - ABANDONED_AFTER_MS)})`;
 
-/** SQL condition: not posted, or refused fewer than MAX_TRIES times (a retry is still allowed). */
+/** SQL condition: no ledger row for this platform + kind + ref (any state counts as taken, except an abandoned reservation). */
+export const neverPosted = (platform: string, kind: PostKind, ref: unknown): SQL =>
+  sql`not exists (select 1 from ${socialPosts} where ${socialPosts.platform} = ${platform} and ${socialPosts.kind} = ${kind} and ${socialPosts.refId} = ${ref} and not ${abandonedRow()})`;
+
+/** SQL condition: not posted, or refused fewer than MAX_TRIES times (a retry is still allowed), or an abandoned reservation. */
 export const mayPost = (platform: string, kind: PostKind, ref: unknown): SQL =>
   sql`not exists (select 1 from ${socialPosts} where ${socialPosts.platform} = ${platform} and ${socialPosts.kind} = ${kind} and ${socialPosts.refId} = ${ref}
+    and not ${abandonedRow()}
     and (${socialPosts.postId} is null or ${socialPosts.postId} not like 'failed:%' or split_part(${socialPosts.postId}, ':', 2)::int >= ${MAX_TRIES}))`;
 
 /** When this ref really went out on the platform (a refusal does not count), or null. */

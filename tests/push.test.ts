@@ -123,3 +123,43 @@ describe("push circuit breaker", () => {
     assert.equal(isSystemicFailure(3, 6), false);
   });
 });
+
+describe("push failures from Node's own errors (audit S-6)", () => {
+  it("a real ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY is permanent through its code", async () => {
+    const { createECDH } = await import("node:crypto");
+    const { pushFailureText } = await import("@/lib/push/core");
+    let err: unknown;
+    try {
+      const ecdh = createECDH("prime256v1");
+      ecdh.generateKeys();
+      ecdh.computeSecret(Buffer.alloc(65, 7));
+    } catch (e) {
+      err = e;
+    }
+    assert.equal((err as { code?: string }).code, "ERR_CRYPTO_ECDH_INVALID_PUBLIC_KEY");
+    assert.equal(classifyPushFailure(undefined, (err as Error).message), "transient", "the message alone said nothing");
+    assert.equal(classifyPushFailure(undefined, pushFailureText(err)), "permanent");
+    assert.equal(pushFailureText(null), "");
+  });
+});
+
+describe("VAPID keys (PGlite, audit R-6)", () => {
+  it("a half-written pair is replaced whole, and the creation never loops", async () => {
+    process.env.DATABASE_URL = "pglite:memory";
+    const { getDb, closeDb } = await import("@/db");
+    const { migrateDemo } = await import("@/db/demo-migrate");
+    const { sql } = await import("drizzle-orm");
+    const { ensureVapidKeys } = await import("@/lib/push/server");
+    const db = getDb();
+    await migrateDemo(db);
+    await db.execute(sql`insert into app_settings (key, value) values ('vapid_public_key', 'old-public')`);
+    const keys = await ensureVapidKeys(db);
+    assert.notEqual(keys.publicKey, "old-public", "a new half next to an old one is not a pair");
+    assert.ok(keys.privateKey.length > 20);
+    // An empty stored value used to send it round for ever.
+    await db.execute(sql`update app_settings set value = '' where key = 'vapid_private_key'`);
+    const again = await ensureVapidKeys(db);
+    assert.ok(again.publicKey && again.privateKey);
+    await closeDb();
+  });
+});
