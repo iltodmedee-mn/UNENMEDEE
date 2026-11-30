@@ -17,7 +17,7 @@ import { desc, eq } from "drizzle-orm";
 import { closeDb, getDb, hasDatabase } from "@/db";
 import { assetDeclarations, indicatorSnapshots, politicians } from "@/db/schema";
 import { errorDetail, oneLine } from "@/lib/log-safe";
-import { type CompanyCheck, declaredCompanies, dueKeys, type OfficialCompaniesSnapshot, PAYMENTS_FROM } from "@/lib/officials/companies";
+import { declaredCompanies, dueKeys, isSystemicFailure, type OfficialCompaniesSnapshot, PAYMENTS_FROM, startingCompanies } from "@/lib/officials/companies";
 import { checkCompany } from "@/lib/officials/companies-sync";
 import { storeCompanyMatches } from "@/lib/procurement/company-matches";
 
@@ -71,9 +71,7 @@ async function main() {
   const wanted = await wantedNames();
   const to = ubToday();
   const stored = (await loadSnapshot()) ?? { from: PAYMENTS_FROM, to, companies: {} };
-  // Keep only companies still declared by an active member: a member who left takes theirs along.
-  const companies: Record<string, CompanyCheck> = {};
-  for (const k of wanted.keys()) if (stored.companies[k]) companies[k] = stored.companies[k];
+  const companies = startingCompanies(stored.companies, wanted, Boolean(values.names));
   const snap: OfficialCompaniesSnapshot = { from: PAYMENTS_FROM, to, companies };
 
   const due = dueKeys(wanted, companies).slice(0, values.limit ? Math.max(1, Number(values.limit)) : undefined);
@@ -98,10 +96,11 @@ async function main() {
     } catch (err) {
       failed++;
       console.warn(`  ✗ ${oneLine(wanted.get(key), 80)}: ${oneLine(err instanceof Error ? err.message : err, 160)}`);
-      if (failed >= 5 && done === 0) {
+      if (isSystemicFailure(done, failed)) {
+        // Return before saving: a save would date the old results as checked today (audit R-6).
         console.error("::error::Шилэн данс answers no lookups; stopping (the stored results stay).");
         process.exitCode = 1;
-        break;
+        return;
       }
     }
   }

@@ -157,6 +157,22 @@ export function exactMatches(hits: SupplierHit[], key: string): SupplierHit[] {
 /** A stored check is reused for this long. */
 export const RECHECK_DAYS = 30;
 
+/** This many failed lookups with none done means Шилэн данс is down, not a bad name. */
+export const SYSTEMIC_FAILURES = 5;
+export const isSystemicFailure = (done: number, failed: number): boolean => done === 0 && failed >= SYSTEMIC_FAILURES;
+
+/**
+ * The stored results a run starts from. A full run keeps only companies an active member still
+ * declares (a member who left takes theirs along). A `--names` run looks up only those names, so it
+ * keeps every stored result and adds to them (audit R-6: it replaced the whole snapshot).
+ */
+export function startingCompanies(stored: Record<string, CompanyCheck>, wanted: Map<string, string>, onlyNames: boolean): Record<string, CompanyCheck> {
+  if (onlyNames) return { ...stored };
+  const kept: Record<string, CompanyCheck> = {};
+  for (const k of wanted.keys()) if (stored[k]) kept[k] = stored[k];
+  return kept;
+}
+
 /** Which keys to look up this run: never checked first, then the oldest past RECHECK_DAYS. */
 export function dueKeys(wanted: Map<string, string>, stored: Record<string, CompanyCheck>, now = new Date()): string[] {
   const cutoff = now.getTime() - RECHECK_DAYS * 86_400_000;

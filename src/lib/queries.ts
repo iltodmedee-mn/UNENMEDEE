@@ -1445,7 +1445,12 @@ export async function getDonation(): Promise<Donation> {
  * Received donations for /transparency (and the admin list): the newest `limit` rows plus the
  * all-time count and sum and this Ulaanbaatar month's sum. Tag "donations" (admin add/delete).
  */
-export async function getDonations(limit = 100): Promise<DonationsSummary> {
+/**
+ * The donations panel's data. A note the owner has not cleared is left out (null) unless
+ * `includePrivateNotes` (only /admin passes it): the public page never receives it, whatever
+ * component renders it (audit 13).
+ */
+export async function getDonations(limit = 100, includePrivateNotes = false): Promise<DonationsSummary> {
   "use cache";
   // Hourly: besides admin writes (which purge "donations") its monthly total turns over at the
   // Ulaanbaatar month boundary; one page, so the hourly renders cost little.
@@ -1453,59 +1458,63 @@ export async function getDonations(limit = 100): Promise<DonationsSummary> {
   cacheTag("donations");
   const thisMonth = ubDateKey(Date.now()).slice(0, 7);
   const empty: DonationsSummary = { rows: [], count: 0, totalMnt: 0, monthMnt: 0, monthCount: 0, month: thisMonth, days: [], months: [], firstId: null };
-  return safe("getDonations", empty, async () => {
-    const db = getDb();
-    const month = `${thisMonth}-01`;
-    // Four small reads: the rows, the totals, this month by day and the two months before (a few
-    // dozen numbers, never a row per donation beyond `limit`).
-    const [rows, [sums], days, months] = await Promise.all([
-      db
-        .select({ id: donations.id, receivedOn: donations.receivedOn, amountMnt: donations.amountMnt, donor: donations.donor, note: donations.note, notePublic: donations.notePublic })
-        .from(donations)
-        .orderBy(desc(donations.receivedOn), desc(donations.id))
-        .limit(limit),
-      db
-        .select({
-          count: sql<number>`count(*)::int`,
-          total: sql<string>`coalesce(sum(${donations.amountMnt}), 0)`,
-          month: sql<string>`coalesce(sum(${donations.amountMnt}) filter (where ${donations.receivedOn} >= ${month}::date), 0)`,
-          monthCount: sql<number>`(count(*) filter (where ${donations.receivedOn} >= ${month}::date))::int`,
-          firstId: sql<number | null>`(array_agg(${donations.id} order by ${donations.receivedOn}, ${donations.id}))[1]`,
-        })
-        .from(donations),
-      db
-        .select({
-          day: sql<number>`extract(day from ${donations.receivedOn})::int`,
-          named: sql<number>`(count(*) filter (where ${donations.donor} is not null))::int`,
-          anonymous: sql<number>`(count(*) filter (where ${donations.donor} is null))::int`,
-        })
-        .from(donations)
-        .where(sql`${donations.receivedOn} >= ${month}::date`)
-        .groupBy(sql`1`)
-        .orderBy(sql`1`),
-      db
-        .select({
-          month: sql<string>`to_char(${donations.receivedOn}, 'YYYY-MM')`,
-          count: sql<number>`count(*)::int`,
-          total: sql<string>`sum(${donations.amountMnt})`,
-        })
-        .from(donations)
-        .where(sql`${donations.receivedOn} < ${month}::date and ${donations.receivedOn} >= (${month}::date - interval '2 months')`)
-        .groupBy(sql`1`)
-        .orderBy(sql`1 desc`),
-    ]);
-    return {
-      rows: rows.map((r) => ({ ...r, amountMnt: Number(r.amountMnt) })),
-      count: sums.count,
-      totalMnt: Number(sums.total),
-      monthMnt: Number(sums.month),
-      monthCount: sums.monthCount,
-      month: thisMonth,
-      days,
-      months: months.map((m) => ({ month: m.month, count: m.count, totalMnt: Number(m.total) })),
-      firstId: sums.firstId === null ? null : Number(sums.firstId),
-    };
-  });
+  return safe("getDonations", empty, () => readDonations(getDb(), thisMonth, limit, includePrivateNotes));
+}
+
+/** `getDonations` without the cache (tests on PGlite). */
+export async function readDonations(db: ReturnType<typeof getDb>, thisMonth: string, limit: number, includePrivateNotes: boolean): Promise<DonationsSummary> {
+  const month = `${thisMonth}-01`;
+  // This calendar month only: [month, next month), so a typed future day is never counted in it.
+  const inMonth = sql`${donations.receivedOn} >= ${month}::date and ${donations.receivedOn} < (${month}::date + interval '1 month')`;
+  // Four small reads: the rows, the totals, this month by day and the two months before (a few
+  // dozen numbers, never a row per donation beyond `limit`).
+  const [rows, [sums], days, months] = await Promise.all([
+    db
+      .select({ id: donations.id, receivedOn: donations.receivedOn, amountMnt: donations.amountMnt, donor: donations.donor, note: donations.note, notePublic: donations.notePublic })
+      .from(donations)
+      .orderBy(desc(donations.receivedOn), desc(donations.id))
+      .limit(limit),
+    db
+      .select({
+        count: sql<number>`count(*)::int`,
+        total: sql<string>`coalesce(sum(${donations.amountMnt}), 0)`,
+        month: sql<string>`coalesce(sum(${donations.amountMnt}) filter (where ${inMonth}), 0)`,
+        monthCount: sql<number>`(count(*) filter (where ${inMonth}))::int`,
+        firstId: sql<number | null>`(array_agg(${donations.id} order by ${donations.receivedOn}, ${donations.id}))[1]`,
+      })
+      .from(donations),
+    db
+      .select({
+        day: sql<number>`extract(day from ${donations.receivedOn})::int`,
+        named: sql<number>`(count(*) filter (where ${donations.donor} is not null))::int`,
+        anonymous: sql<number>`(count(*) filter (where ${donations.donor} is null))::int`,
+      })
+      .from(donations)
+      .where(inMonth)
+      .groupBy(sql`1`)
+      .orderBy(sql`1`),
+    db
+      .select({
+        month: sql<string>`to_char(${donations.receivedOn}, 'YYYY-MM')`,
+        count: sql<number>`count(*)::int`,
+        total: sql<string>`sum(${donations.amountMnt})`,
+      })
+      .from(donations)
+      .where(sql`${donations.receivedOn} < ${month}::date and ${donations.receivedOn} >= (${month}::date - interval '2 months')`)
+      .groupBy(sql`1`)
+      .orderBy(sql`1 desc`),
+  ]);
+  return {
+    rows: rows.map((r) => ({ ...r, amountMnt: Number(r.amountMnt), note: r.notePublic || includePrivateNotes ? r.note : null })),
+    count: sums.count,
+    totalMnt: Number(sums.total),
+    monthMnt: Number(sums.month),
+    monthCount: sums.monthCount,
+    month: thisMonth,
+    days,
+    months: months.map((m) => ({ month: m.month, count: m.count, totalMnt: Number(m.total) })),
+    firstId: sums.firstId === null ? null : Number(sums.firstId),
+  };
 }
 
 /** "Бид хэн бэ" (/about), edited in /admin (app_settings "about"); defaults without a database. */

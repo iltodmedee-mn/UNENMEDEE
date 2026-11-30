@@ -150,3 +150,21 @@ describe("declared companies in tender winner cells", () => {
     assert.equal(isOrgName("Б.Бат ХХК"), true);
   });
 });
+
+describe("officials:companies run rules (audit R-6)", () => {
+  const check = (checkedAt: string) => ({ status: "missing", checkedAt }) as unknown as import("@/lib/officials/companies").CompanyCheck;
+  it("a --names run adds to the stored results; a full run keeps only declared companies", async () => {
+    const { startingCompanies } = await import("@/lib/officials/companies");
+    const stored = { a: check("2026-11-01"), b: check("2026-11-02") };
+    const wanted = new Map([["a", "A ХХК"]]);
+    assert.deepEqual(Object.keys(startingCompanies(stored, wanted, true)).sort(), ["a", "b"]);
+    assert.deepEqual(Object.keys(startingCompanies(stored, wanted, false)), ["a"]);
+    assert.notEqual(startingCompanies(stored, wanted, true), stored, "a copy, not the stored object");
+  });
+  it("five failures and no success is a systemic failure (nothing is saved)", async () => {
+    const { isSystemicFailure } = await import("@/lib/officials/companies");
+    assert.equal(isSystemicFailure(0, 5), true);
+    assert.equal(isSystemicFailure(0, 4), false);
+    assert.equal(isSystemicFailure(1, 9), false);
+  });
+});

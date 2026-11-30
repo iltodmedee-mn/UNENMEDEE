@@ -37,9 +37,11 @@ on:
         type: string
         default: ""
 
-# Same rows as the pipeline: never at the same time (a queued run waits).
+# Same rows as the pipeline: never at the same time, so the same group (a queued run waits; while
+# one run is queued, a newer one in the group replaces it, which costs at most one 30-min pipeline
+# run, or a manual task to start again).
 concurrency:
-  group: maintenance
+  group: news-pipeline
   cancel-in-progress: false
 
 permissions:
@@ -83,6 +85,29 @@ jobs:
           AI_MONTHLY_BUDGET_USD: ${{ vars.AI_MONTHLY_BUDGET_USD }}
           AI_DAILY_BUDGET_USD: ${{ vars.AI_DAILY_BUDGET_USD }}
           GROK_DAILY_MAX_CALLS: ${{ vars.GROK_DAILY_MAX_CALLS }}
+          # Every provider's price and daily cap, so a paid key set in Repository Variables is billed
+          # and capped here too (audit 8: only DeepSeek and Grok were forwarded; Mistral logged $0).
+          GEMINI_PRICE_IN: ${{ vars.GEMINI_PRICE_IN }}
+          GEMINI_PRICE_OUT: ${{ vars.GEMINI_PRICE_OUT }}
+          NVIDIA_PRICE_IN: ${{ vars.NVIDIA_PRICE_IN }}
+          NVIDIA_PRICE_OUT: ${{ vars.NVIDIA_PRICE_OUT }}
+          GROQ_PRICE_IN: ${{ vars.GROQ_PRICE_IN }}
+          GROQ_PRICE_OUT: ${{ vars.GROQ_PRICE_OUT }}
+          REQUESTY_PRICE_IN: ${{ vars.REQUESTY_PRICE_IN }}
+          REQUESTY_PRICE_OUT: ${{ vars.REQUESTY_PRICE_OUT }}
+          MISTRAL_PRICE_IN: ${{ vars.MISTRAL_PRICE_IN }}
+          MISTRAL_PRICE_OUT: ${{ vars.MISTRAL_PRICE_OUT }}
+          OPENROUTER_PRICE_IN: ${{ vars.OPENROUTER_PRICE_IN }}
+          OPENROUTER_PRICE_OUT: ${{ vars.OPENROUTER_PRICE_OUT }}
+          ZAI_PRICE_IN: ${{ vars.ZAI_PRICE_IN }}
+          ZAI_PRICE_OUT: ${{ vars.ZAI_PRICE_OUT }}
+          GEMINI_DAILY_MAX_CALLS: ${{ vars.GEMINI_DAILY_MAX_CALLS }}
+          NVIDIA_DAILY_MAX_CALLS: ${{ vars.NVIDIA_DAILY_MAX_CALLS }}
+          GROQ_DAILY_MAX_CALLS: ${{ vars.GROQ_DAILY_MAX_CALLS }}
+          REQUESTY_DAILY_MAX_CALLS: ${{ vars.REQUESTY_DAILY_MAX_CALLS }}
+          MISTRAL_DAILY_MAX_CALLS: ${{ vars.MISTRAL_DAILY_MAX_CALLS }}
+          OPENROUTER_DAILY_MAX_CALLS: ${{ vars.OPENROUTER_DAILY_MAX_CALLS }}
+          ZAI_DAILY_MAX_CALLS: ${{ vars.ZAI_DAILY_MAX_CALLS }}
           DEEPSEEK_DAILY_MAX_CALLS: ${{ vars.DEEPSEEK_DAILY_MAX_CALLS }}
           AI_TIER1_CHAIN: ${{ vars.AI_TIER1_CHAIN }}
           AI_TIER2_CHAIN: ${{ vars.AI_TIER2_CHAIN }}
@@ -107,8 +132,13 @@ jobs:
         run: |
           case "$IN_TASK" in
             refetch-dates)
-              if [ "$IN_DRY" = "true" ]; then npm run db:repair-dates -- --refetch --dry-run; else npm run db:repair-dates -- --refetch; fi ;;
-            recluster) npm run ai:process -- --recluster ;;
+              if [ "$IN_DRY" = "true" ]; then npm run db:repair-dates -- --refetch --dry-run; else
+                DATABASE_URL="$DATABASE_URL_DIRECT" npm run db:migrate
+                npm run db:repair-dates -- --refetch
+              fi ;;
+            recluster)
+              DATABASE_URL="$DATABASE_URL_DIRECT" npm run db:migrate
+              npm run ai:process -- --recluster ;;
             ai-sample)
               # One provider at a time; a provider without a key says so and the next one runs.
               for spec in ${IN_MODELS:-groq nvidia requesty openrouter zai}; do
@@ -131,6 +161,7 @@ jobs:
             reanalyse)
               # Digits only, at most 20 ids: the input reaches the shell through env, never inline.
               if ! printf '%s' "$IN_IDS" | grep -Eq '^ *[0-9]{1,9}( +[0-9]{1,9}){0,19} *$'; then echo "::error::ids must be 1-20 article ids separated by spaces"; exit 1; fi
+              DATABASE_URL="$DATABASE_URL_DIRECT" npm run db:migrate
               for id in $IN_IDS; do
                 echo "::group::article $id"
                 npm run ai:process -- --id "$id" || echo "::warning::article $id failed"

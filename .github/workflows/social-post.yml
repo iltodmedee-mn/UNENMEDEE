@@ -40,6 +40,13 @@ jobs:
 
       - run: npm ci
 
+      - name: Apply database migrations
+        # The post ledger's columns must exist before a manual post writes them (audit 6).
+        if: ${{ inputs.dry_run != true }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_DIRECT || secrets.DATABASE_URL }}
+        run: npm run db:migrate
+
       - name: Post to Facebook, Threads, Instagram, Telegram and Discord
         # Secrets only here: dependency install scripts never see them.
         env:

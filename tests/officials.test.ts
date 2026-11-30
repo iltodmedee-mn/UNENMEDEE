@@ -149,3 +149,17 @@ describe("declaration flags with editor-hidden years", () => {
     assert.deepEqual(declarationFlags([row(2020, 4e8), row(2023, 4e8)]).filter((f) => f.kind === "missing_year").map((f) => f.year).sort(), [2021, 2022]);
   });
 });
+
+describe("parliament.mn after its 2026-11-27 move", () => {
+  it("reads the new member detail (no election_results: the stored constituency stays)", async () => {
+    const { memberDetailUrl, ROSTER_URL, parseMemberDetail, parseRoster } = await import("@/lib/officials/parliament");
+    assert.equal(ROSTER_URL, "https://parliament.mn/api/parliament/members/");
+    assert.equal(memberDetailUrl(1), "https://parliament.mn/api/parliament/members/1/");
+    const base = parseRoster(json("parliament-members.json"))[0];
+    const d = parseMemberDetail(json("parliament-member-detail-2026-11.json"), { ...base, parliamentMemberId: 1 });
+    assert.equal(d.shortName, "С.Бямбацогт");
+    assert.equal(d.xacxomId, "5869981");
+    assert.equal(d.electionKnown, false);
+    assert.equal(d.constituency, null);
+  });
+});

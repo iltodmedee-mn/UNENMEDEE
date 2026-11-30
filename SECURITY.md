@@ -31,8 +31,9 @@ Useful details: the URL or file, steps to reproduce, and what an attacker could 
   `gemini.yml` (contents, pull requests, issues, actions: it pushes a branch and opens a PR for a
   fix an organisation member asked for in an issue, never merges; the model and the checks on its
   code run in a separate read-only job, and the write token lives only in a job that runs no project code), `dependabot-automerge.yml` (contents, pull requests: Dependabot's own PRs only),
-  `keepalive.yml` (actions: re-enables a workflow GitHub paused), `watchdog.yml` and the last job
-  of `autonomous-news-pipeline.yml` (issues: the health issue). Actions are pinned to commit
+  `keepalive.yml` (actions: re-enables a workflow GitHub paused), the last job
+  of `watchdog.yml` and of `autonomous-news-pipeline.yml` (issues: the health issue; the job that
+  installs packages and runs the browser stays read-only and hands the report over as an artifact). Actions are pinned to commit
   SHAs, and Dependabot proposes updates weekly.
 - The crawler verifies every site's TLS certificate, except the hosts the weekly re-check found
   with a certificate that fails verification (`app_settings.tls_broken_hosts`, several `.gov.mn`

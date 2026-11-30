@@ -60,6 +60,8 @@ jobs:
           fi
 
       - name: Say that the work started
+        # Not without a key: the run stops here, and "started" would be a false promise.
+        if: steps.cred.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.issue.number }}
@@ -214,7 +216,7 @@ jobs:
   # and pushes it, then reports on the issue.
   publish:
     needs: [start, fix]
-    if: always() && needs.start.outputs.ok == 'true'
+    if: ${{ !cancelled() && needs.start.outputs.ok == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -293,7 +295,7 @@ jobs:
 
       - name: Report when nothing changed or the run failed
         # Also when the patch never arrived (the push step is then skipped, not failed).
-        if: always() && (needs.fix.outputs.changed != 'true' || steps.push.outcome != 'success')
+        if: ${{ !cancelled() && (needs.fix.outputs.changed != 'true' || steps.push.outcome != 'success') }}
         env:
           GH_TOKEN: ${{ github.token }}
           SUMMARY: ${{ needs.fix.outputs.summary }}
