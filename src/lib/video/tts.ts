@@ -15,14 +15,16 @@ export const TTS_VOICE = process.env.GEMINI_TTS_VOICE?.trim() || "Charon";
 
 /** The director's note: who speaks, where, how. Only the TRANSCRIPT is read aloud. */
 // A man since Dec 1 2026: ElevenLabs' payment failed, Gemini's "Aoede" (a young woman) voiced the
-// reels and the owner found her silly; of five male samples the owner picked "Charon" with this note.
+// reels and the owner found her silly; of five male samples the owner picked "Charon", then the
+// "radio host" style of three, and a pronunciation line after names and words came out wrong.
 export function narrationPrompt(text: string): string {
   return `# AUDIO PROFILE: A man around thirty from Ulaanbaatar, Mongolian is his only language; he makes short news videos for young people on Facebook.
 ## THE SCENE: He is recording a 30-second news reel on his phone, talking straight to his followers like to a friend. Not a TV broadcast.
 ### DIRECTOR'S NOTES
-Style: natural, confident, warm everyday Ulaanbaatar speech, calm and clear, with a light smile in the voice. Real breathing and small pauses, never theatrical, never sing-song, not an announcer.
-Pacing: brisk conversational speed.
-Accent: native Khalkha Mongolian from Ulaanbaatar.
+Style: confident and clear, like a good radio host talking to one listener: steady pitch, firm stress on the important words, natural breathing, never an announcer reading, never theatrical.
+Pacing: normal conversational speed, slightly slower on numbers and names so they are easy to catch.
+Accent: native Khalkha Mongolian from Ulaanbaatar, careful with the endings of words.
+Pronunciation: read every word exactly as it is spelled in Mongolian Cyrillic, as a native speaker would; never add, drop or change a sound, never read Cyrillic as Russian; names are said exactly as written.
 #### TRANSCRIPT
 ${text}`;
 }
