@@ -488,3 +488,14 @@ describe("pipeline loops that must not stop early (audit R-6, R-9)", () => {
     assert.match(src, /ff\.stdin\.on\("error"/);
   });
 });
+
+describe("the Gemini voice is a man (owner's pick, Dec 2026)", () => {
+  it("defaults to Charon with a male director's note", async () => {
+    const { TTS_VOICE, narrationPrompt } = await import("@/lib/video/tts");
+    if (!process.env.GEMINI_TTS_VOICE) assert.equal(TTS_VOICE, "Charon");
+    const note = narrationPrompt("Сайн байцгаана уу!");
+    assert.match(note, /A man around thirty/);
+    assert.doesNotMatch(note, /\bwoman\b/i);
+    assert.ok(note.endsWith("#### TRANSCRIPT\nСайн байцгаана уу!"));
+  });
+});

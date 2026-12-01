@@ -2,7 +2,7 @@
  * Video narration with Gemini's speech model (the only speech model the project calls; the text
  * router still refuses them, `isTextModel`). The whole narration goes in one call with a short
  * director's note, which sounds like a person talking; sentence by sentence and sped up sounded
- * robotic (Oct 2026 samples). Voice "Aoede" was the owner's pick. Every call passes the budget
+ * robotic (Oct 2026 samples). Voice "Charon" is the owner's pick (Dec 2026; "Aoede" before). Every call passes the budget
  * guard first and is logged with its cost to ai_usage_logs (CLAUDE.md rule #4).
  */
 import type { BudgetGuard } from "@/lib/ai/limits";
@@ -11,16 +11,20 @@ import type { UsageLogger } from "@/lib/ai/router";
 import { readJsonBody } from "@/lib/read-json";
 
 export const TTS_MODEL = process.env.GEMINI_TTS_MODEL?.trim() || "gemini-3.8-flash-tts";
-export const TTS_VOICE = process.env.GEMINI_TTS_VOICE?.trim() || "Aoede";
+export const TTS_VOICE = process.env.GEMINI_TTS_VOICE?.trim() || "Charon";
 
 /** The director's note: who speaks, where, how. Only the TRANSCRIPT is read aloud. */
+// A man since Dec 1 2026: ElevenLabs' payment failed, Gemini's "Aoede" (a young woman) voiced the
+// reels and the owner found her silly; of five male samples the owner picked "Charon", then the
+// "radio host" style of three, and a pronunciation line after names and words came out wrong.
 export function narrationPrompt(text: string): string {
-  return `# AUDIO PROFILE: A woman in her mid-twenties from Ulaanbaatar, Mongolian is her only language; she talks about prices and money with her friends every day.
-## THE SCENE: She is recording a voice message on her phone for a close friend, sitting at home, telling her something surprising she just found out about prices. Nobody else is listening; it is not a broadcast.
+  return `# AUDIO PROFILE: A man around thirty from Ulaanbaatar, Mongolian is his only language; he makes short news videos for young people on Facebook.
+## THE SCENE: He is recording a 30-second news reel on his phone, talking straight to his followers like to a friend. Not a TV broadcast.
 ### DIRECTOR'S NOTES
-Style: completely natural everyday Ulaanbaatar speech, the way young people really talk: relaxed, warm, a little amused, with a real smile in the voice. Natural rhythm and breathing, small human pauses where a person would think, a curious rising tone on the questions, genuine surprise on the big number. Not a presenter, not an announcer, not a narrator, not acting, never theatrical, never sing-song.
-Pacing: normal conversational speed, the way she would talk to a friend.
-Accent: native Khalkha Mongolian from Ulaanbaatar, everyday pronunciation (not careful reading).
+Style: confident and clear, like a good radio host talking to one listener: steady pitch, firm stress on the important words, natural breathing, never an announcer reading, never theatrical.
+Pacing: normal conversational speed, slightly slower on numbers and names so they are easy to catch.
+Accent: native Khalkha Mongolian from Ulaanbaatar, careful with the endings of words.
+Pronunciation: read every word exactly as it is spelled in Mongolian Cyrillic, as a native speaker would; never add, drop or change a sound, never read Cyrillic as Russian; names are said exactly as written.
 #### TRANSCRIPT
 ${text}`;
 }

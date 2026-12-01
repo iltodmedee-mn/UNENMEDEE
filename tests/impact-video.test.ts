@@ -38,6 +38,9 @@ describe("spokenText: the forms a speech model misreads become words", () => {
     // A grouped amount after "сарын" / "өдрийн" is one number, as after "оны" (audit B-6).
     assert.equal(spokenText("11-р сарын 1 250.5 тэрбум"), "арван нэгдүгээр сарын нэг их наяд хоёр зуун тавин нэгэн тэрбум");
     assert.equal(spokenText("Өнөөдрийн 1 250 сая"), spokenText("Өнөөдрийн 1250 сая"));
+    // A father's initial is not said (it came out as "энэ Учрал", Dec 2026); abbreviations stay.
+    assert.equal(spokenText("Ерөнхий сайд Н.Учрал, Г. Занданшатар нар"), "Ерөнхий сайд Учрал, Занданшатар нар");
+    assert.equal(spokenText("ТӨХК, Ж.Г.-ийн"), "ТӨХК, Ж.Г.-ийн");
   });
 
   it("verifyImpactSpec refuses a split grouped amount and accepts a comma-grouped one", () => {
