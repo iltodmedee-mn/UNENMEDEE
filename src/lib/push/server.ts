@@ -1,5 +1,5 @@
 import { count, eq, inArray, sql } from "drizzle-orm";
-import webpush from "web-push";
+import * as webpush from "web-push";
 
 import type { DB } from "@/db";
 import { appSettings, pushSubscriptions } from "@/db/schema";
