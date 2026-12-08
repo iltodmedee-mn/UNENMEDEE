@@ -7,6 +7,7 @@ import {
   SOURCES,
   VIEWS,
 } from "@/lib/budget/approved-2027";
+import { BudgetLaw } from "@/components/iltod/budget-law";
 import { formatMntShort } from "@/lib/format";
 import { POPULATION } from "@/lib/per-person";
 
@@ -277,6 +278,8 @@ export function ApprovedBudget({
           .
         </p>
       </div>
+
+      <BudgetLaw />
 
       <details className="text-sm">
         <summary className="cursor-pointer text-xs font-semibold text-tertiary">
