@@ -61,7 +61,7 @@
     "@vercel/functions": "^3.12.1",
     "cheerio": "^1.2.0",
     "class-variance-authority": "^0.7.1",
-    "crawlee": "^3.18.2",
+    "crawlee": "^4.0.0",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "fast-png": "8.0.0",
