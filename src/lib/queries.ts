@@ -14,7 +14,7 @@ import type { DonationsSummary } from "@/lib/donations";
 import { ABOUT_KEY, type About, DEFAULT_ABOUT, parseAbout } from "@/lib/about";
 import { storedNeutrality, storedSpin } from "@/lib/ai/fact-spin";
 import type { OfficialCompaniesSnapshot } from "@/lib/officials/companies";
-import { sharedShortNames, suspectUnitYears } from "@/lib/officials/flags";
+import { normShort, sharedShortNames, suspectUnitYears } from "@/lib/officials/flags";
 import { HIDDEN_YEARS_KEY, type HiddenYears, parseHiddenYears } from "@/lib/officials/hidden";
 import type { SourceDiff, SourceStatus } from "@/lib/scraper/recheck";
 import { isPressBlindspot } from "@/lib/press/outlets";
@@ -1385,7 +1385,7 @@ export async function getPoliticianIds(): Promise<number[]> {
  * page, re-read by each new server instance, was a quarter of the database egress).
  */
 export async function getPoliticianNames(names: string[]): Promise<{ id: number; shortName: string; isActive: boolean }[]> {
-  const wanted = [...new Set(names.map((n) => n.trim()).filter((n) => n.length > 0 && n.length <= 80))].sort().slice(0, 40);
+  const wanted = [...new Set(names.map((n) => normShort(n)).filter((n) => n.length > 0 && n.length <= 80))].sort().slice(0, 40);
   if (wanted.length === 0) return [];
   return politicianNamesFor(wanted);
 }
@@ -1628,7 +1628,7 @@ async function loadSearch(q: string): Promise<SearchResults> {
   return safe("search", empty, async () => {
     const db = getDb();
     const tsq = sql`to_tsquery('simple', ${query})`;
-    const name = `%${q.trim().slice(0, 60).replace(/[%_\\]/g, "")}%`;
+    const name = `%${q.trim().replace(/\.\s+/g, ".").slice(0, 60).replace(/[%_\\]/g, "")}%`;
     const [rows, people] = await Promise.all([
       db
         .select(listColumns)
@@ -1843,7 +1843,7 @@ export async function getTenders(limit = 60): Promise<TendersOverview | null> {
           orgs: sql<number>`count(distinct ${tenders.orgName})::int`,
           // Only lots whose result says nobody won ("оролцогч ирээгүй", "-"): a named winner with no
           // amount yet is not "no winner" (it was 263 of the 501 on the card, Nov 2026 audit).
-          noAward: sql<number>`count(*) filter (where ${tenders.winner} ~* ${NO_AWARD_SQL})::int`,
+          noAward: sql<number>`count(*) filter (where ${tenders.winner} ~* ${NO_AWARD_SQL} and ${firstOfSame})::int`,
         })
         .from(tenders)
         .where(thisYear),
@@ -1928,12 +1928,32 @@ export async function getTenderSigns(): Promise<TenderSigns | null> {
         nonCompetitiveLots += r.n;
       }
     }
+    const normWinner = (w: string) => w.trim().replace(/["«»„“”]/g, "").replace(/\s+/g, " ").toLowerCase();
+    const winnerTallies = new Map<string, Map<string, { n: number; display: string; bestCount: number }>>();
     for (const r of byWinner) {
-      const s = statsOf(r.orgName);
-      // Ties go to the name that sorts first, so a reload never swaps the supplier shown.
-      if (r.winner && (r.n > s.topWinnerLots || (r.n === s.topWinnerLots && s.topWinner !== null && r.winner.localeCompare(s.topWinner, "mn") < 0))) {
-        s.topWinner = r.winner;
-        s.topWinnerLots = r.n;
+      if (!r.winner) continue;
+      const key = normWinner(r.winner);
+      let orgMap = winnerTallies.get(r.orgName);
+      if (!orgMap) winnerTallies.set(r.orgName, (orgMap = new Map()));
+      const prev = orgMap.get(key);
+      if (!prev) orgMap.set(key, { n: r.n, display: r.winner.trim(), bestCount: r.n });
+      else {
+        prev.n += r.n;
+        const cand = r.winner.trim();
+        if (r.n > prev.bestCount || (r.n === prev.bestCount && cand.localeCompare(prev.display, "mn") < 0)) {
+          prev.display = cand;
+          prev.bestCount = r.n;
+        }
+      }
+    }
+    for (const [orgName, orgMap] of winnerTallies) {
+      const s = statsOf(orgName);
+      for (const { n, display } of orgMap.values()) {
+        // Ties go to the name that sorts first, so a reload never swaps the supplier shown.
+        if (n > s.topWinnerLots || (n === s.topWinnerLots && s.topWinner !== null && display.localeCompare(s.topWinner, "mn") < 0)) {
+          s.topWinner = display;
+          s.topWinnerLots = n;
+        }
       }
     }
     const all = [...stats.values()];

@@ -1,9 +1,13 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidateTag } from "next/cache";
 
 import { getDb, hasDatabase } from "@/db";
 import { appSettings } from "@/db/schema";
-import { allowedTags, NONCE_KEY, nonceValid } from "@/lib/cache-purge";
+import { allowedTags, NONCE_KEY, nonceKey, nonceValid } from "@/lib/cache-purge";
+import { clientIp, failureLimiter } from "@/lib/rate-limit";
+import { readTextWithLimit } from "@/lib/read-body";
+
+const perIp = failureLimiter(60, 60_000);
 
 /**
  * POST {nonce, tags?}: marks the named cache tags stale (src/lib/cache-purge.ts). The nonce is
@@ -11,8 +15,11 @@ import { allowedTags, NONCE_KEY, nonceValid } from "@/lib/cache-purge";
  */
 export async function POST(request: Request) {
   if (!hasDatabase()) return new Response(null, { status: 404 });
-  const text = await request.text();
-  if (text.length > 2_000) return new Response(null, { status: 413 });
+  const ip = clientIp(request.headers);
+  if (perIp.blocked(ip)) return new Response(null, { status: 429 });
+  perIp.fail(ip);
+  const text = await readTextWithLimit(request, 2_000);
+  if (text === null) return new Response(null, { status: 413 });
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -24,11 +31,21 @@ export async function POST(request: Request) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Response(null, { status: 400 });
   const body = parsed as { nonce?: unknown; tags?: unknown };
   if (typeof body.nonce !== "string" || !/^[a-f0-9]{64}$/.test(body.nonce)) return new Response(null, { status: 403 });
-  const db = getDb();
-  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, NONCE_KEY)).limit(1);
-  if (!nonceValid(row?.value, body.nonce, new Date())) return new Response(null, { status: 403 });
-  const used = await db.delete(appSettings).where(and(eq(appSettings.key, NONCE_KEY), eq(appSettings.value, row!.value))).returning({ key: appSettings.key });
-  if (!used.length) return new Response(null, { status: 403 });
+  try {
+    const db = getDb();
+    const rows = await db
+      .select({ key: appSettings.key, value: appSettings.value })
+      .from(appSettings)
+      .where(inArray(appSettings.key, [nonceKey(body.nonce), NONCE_KEY]))
+      .limit(2);
+    const now = new Date();
+    const match = rows.find((r) => nonceValid(r.value, body.nonce, now));
+    if (!match) return new Response(null, { status: 403 });
+    const used = await db.delete(appSettings).where(and(eq(appSettings.key, match.key), eq(appSettings.value, match.value))).returning({ key: appSettings.key });
+    if (!used.length) return new Response(null, { status: 403 });
+  } catch {
+    return new Response(null, { status: 503 });
+  }
   const tags = allowedTags(body.tags);
   // Expired, not just stale: the owner reloads right after a run and must see the new list at once
   // ("max" would serve the old page to that first request). The render count is the same.

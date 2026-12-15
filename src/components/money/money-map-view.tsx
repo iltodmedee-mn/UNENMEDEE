@@ -131,9 +131,13 @@ export function MoneyMapView({ map }: { map: MoneyMap }) {
           if (!a) return;
           setPicked({ kind: "aimag", a });
           const pts = map.points.filter((p) => p.aimag === a.aimag);
+          const pad = 0.4;
+          if (pts.length === 0) {
+            m.fitBounds([a.lon - pad, a.lat - pad, a.lon + pad, a.lat + pad], { padding: 40, maxZoom: 8, minZoom: SUM_ZOOM + 0.2 });
+            return;
+          }
           const lons = pts.map((p) => p.lon);
           const lats = pts.map((p) => p.lat);
-          const pad = 0.4;
           m.fitBounds([Math.min(...lons) - pad, Math.min(...lats) - pad, Math.max(...lons) + pad, Math.max(...lats) + pad], { padding: 40, maxZoom: 8, minZoom: SUM_ZOOM + 0.2 });
         });
         m.on("click", "points-circle", (e) => {
@@ -146,7 +150,9 @@ export function MoneyMapView({ map }: { map: MoneyMap }) {
           m.on("mouseleave", l, () => (m.getCanvas().style.cursor = ""));
         }
       })
-      .catch(() => setFailed(true));
+      .catch(() => {
+        if (!gone) setFailed(true);
+      });
     return () => {
       gone = true;
       instance?.remove();

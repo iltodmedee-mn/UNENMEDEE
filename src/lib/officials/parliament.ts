@@ -10,7 +10,7 @@ import { politeFetch } from "@/lib/scraper/http";
  * `/api/parliament_member/detail/{id}/` (404). The new app calls `/api/parliament/members/` and
  * `/api/parliament/members/{id}/` with the same fields, except that a member's detail no longer
  * carries `election_results`: those moved to `/api/election/members/{id}/results/`
- * (`electionResultsUrl`, not read yet; a detail without them keeps the stored constituency).
+ * (`electionResultsUrl`, fetched when the detail omits `election_results`).
  */
 export const ROSTER_URL = "https://parliament.mn/api/parliament/members/";
 export const memberDetailUrl = (id: number) => `https://parliament.mn/api/parliament/members/${id}/`;
@@ -18,6 +18,7 @@ export const electionResultsUrl = (id: number) => `https://parliament.mn/api/ele
 export const memberProfileUrl = (id: number) => `https://parliament.mn/member/${id}`;
 
 const Position = z.object({
+  name: z.string().nullish(),
   unit_type: z.string().nullish(),
   start_date: z.string().nullish(),
   end_date: z.string().nullish(),
@@ -55,6 +56,20 @@ const Detail = z.object({
     .catch(null),
 });
 
+const ElectionResults = z.object({
+  results: z
+    .array(
+      z.object({
+        election: z.object({ election_date: z.string().nullish(), is_current: z.boolean().nullish() }).nullish(),
+        election_system: z.string().nullish(),
+        constituency: z.object({ name: z.string().nullish() }).nullish(),
+        votes_received: z.number().nullish(),
+      }),
+    )
+    .nullish()
+    .catch(null),
+});
+
 export interface MemberInfo {
   parliamentMemberId: number;
   firstName: string;
@@ -80,7 +95,8 @@ export type RosterEntry = Pick<MemberInfo, "parliamentMemberId" | "firstName" | 
 
 export function parseRoster(json: unknown): RosterEntry[] {
   return Roster.parse(json).members.map((m) => {
-    const seat = m.positions?.find((p) => p.unit_type === "PARLIAMENT");
+    const parl = m.positions?.filter((p) => p.unit_type === "PARLIAMENT") ?? [];
+    const seat = parl.find((p) => p.name?.includes("Гишүүн")) ?? parl[0];
     return {
       parliamentMemberId: m.id,
       firstName: m.first_name.trim(),
@@ -119,14 +135,43 @@ export function parseMemberDetail(json: unknown, base: RosterEntry): MemberInfo 
   };
 }
 
+export function parseElectionResults(json: unknown): Pick<MemberInfo, "constituency" | "votes" | "electionSystem" | "electionKnown"> {
+  const results = ElectionResults.parse(json).results ?? [];
+  if (results.length === 0) return { constituency: null, votes: null, electionSystem: null, electionKnown: false };
+  const top = [...results].sort((a, b) => {
+    const cur = Number(Boolean(b.election?.is_current)) - Number(Boolean(a.election?.is_current));
+    if (cur !== 0) return cur;
+    return (b.election?.election_date ?? "").localeCompare(a.election?.election_date ?? "");
+  })[0];
+  return {
+    constituency: top.constituency?.name?.trim() || null,
+    votes: top.votes_received ?? null,
+    electionSystem: top.election_system ?? null,
+    electionKnown: true,
+  };
+}
+
 export async function fetchRoster(): Promise<RosterEntry[]> {
   const res = await politeFetch(ROSTER_URL, { headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`parliament.mn roster returned HTTP ${res.status}`);
   return parseRoster(await res.json());
 }
 
+export async function fetchElectionResults(id: number): Promise<Pick<MemberInfo, "constituency" | "votes" | "electionSystem" | "electionKnown">> {
+  const res = await politeFetch(electionResultsUrl(id), { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`parliament.mn election results ${id} returned HTTP ${res.status}`);
+  return parseElectionResults(await res.json());
+}
+
 export async function fetchMember(base: RosterEntry): Promise<MemberInfo> {
   const res = await politeFetch(memberDetailUrl(base.parliamentMemberId), { headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`parliament.mn member ${base.parliamentMemberId} returned HTTP ${res.status}`);
-  return parseMemberDetail(await res.json(), base);
+  const detail = parseMemberDetail(await res.json(), base);
+  if (detail.electionKnown) return detail;
+  try {
+    const er = await fetchElectionResults(base.parliamentMemberId);
+    return er.electionKnown ? { ...detail, ...er } : detail;
+  } catch {
+    return detail;
+  }
 }

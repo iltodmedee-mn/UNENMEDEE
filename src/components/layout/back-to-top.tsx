@@ -105,8 +105,12 @@ export function BackToTop() {
   // when the page is idle so it never competes with loading.
   useEffect(() => {
     if (parseProgress(progressRaw()).flags.includes("imported")) return;
-    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 2_000));
-    idle(() => checkBadges());
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => checkBadges());
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => checkBadges(), 2_000);
+    return () => window.clearTimeout(id);
   }, []);
 
   useEffect(() => {

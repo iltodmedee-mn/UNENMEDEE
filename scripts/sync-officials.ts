@@ -18,14 +18,14 @@ import { and, eq, notInArray, sql } from "drizzle-orm";
 import { closeDb, getDb, hasDatabase } from "@/db";
 import { assetDeclarations, politicians } from "@/db/schema";
 import { detailsDegraded, mayRetire } from "@/lib/officials/roster-guard";
-import { fetchMember, fetchRoster, type MemberInfo } from "@/lib/officials/parliament";
+import { fetchMember, fetchRoster, ROSTER_URL, type MemberInfo } from "@/lib/officials/parliament";
 import { fetchDeclarations, searchXacxomId, xacxomPageUrl, type Declaration } from "@/lib/officials/xacxom";
 import { errorDetail, errorLine } from "@/lib/log-safe";
 
 const { values } = parseArgs({ options: { "dry-run": { type: "boolean", default: false }, limit: { type: "string" } } });
 
-async function declarationsFor(m: MemberInfo): Promise<{ id: string | null; rows: Declaration[] }> {
-  const id = m.xacxomId ?? (await searchXacxomId(m.lastName, m.firstName));
+async function declarationsFor(m: MemberInfo, storedXacxomId?: string | null): Promise<{ id: string | null; rows: Declaration[] }> {
+  const id = m.xacxomId ?? storedXacxomId ?? (await searchXacxomId(m.lastName, m.firstName));
   if (!id) return { id: null, rows: [] };
   return { id, rows: await fetchDeclarations(id) };
 }
@@ -40,6 +40,9 @@ async function main() {
   const roster = await fetchRoster();
   const list = values.limit ? roster.slice(0, Math.max(1, Number(values.limit))) : roster;
   console.log(`🏛️  parliament.mn: ${roster.length} members${list.length < roster.length ? ` (syncing ${list.length})` : ""}`);
+  const storedXacxom = dryRun
+    ? new Map<number, string | null>()
+    : new Map((await getDb().select({ pmId: politicians.parliamentMemberId, xId: politicians.xacxomId }).from(politicians)).map((r) => [r.pmId, r.xId]));
 
   // parliament.mn and xacxom.iaac.mn are throttled per host by politeFetch, so declaration
   // requests run while the next member's detail is being fetched.
@@ -58,7 +61,7 @@ async function main() {
       continue;
     }
     pending.push(
-      declarationsFor(member)
+      declarationsFor(member, storedXacxom.get(member.parliamentMemberId))
         .then(async ({ id, rows }) => {
           const m = { ...member, xacxomId: id };
           console.log(`  ✓ ${m.shortName} (${m.party ?? "—"}): ${rows.length} declaration year(s)${id ? "" : ", no ХАСХОМ link"}`);
@@ -78,14 +81,14 @@ async function main() {
   }
   await Promise.all(pending);
 
-  if (!dryRun && !values.limit && roster.length > 0) {
-    // Only a full, successful roster read may retire members.
+  if (!dryRun && !values.limit && roster.length > 0 && ok > 0 && failed <= list.length / 2) {
+    // Only a full, successful roster read (with member syncs succeeding) may retire members.
     const [{ active }] = await getDb()
       .select({ active: sql<number>`count(*)::int` })
       .from(politicians)
       .where(eq(politicians.isActive, true));
     if (!mayRetire(roster.length, Number(active))) {
-      console.error(`::error::parliament.mn listed only ${roster.length} members (${active} active now): nobody was marked inactive. Check ${"https://parliament.mn/api/parliament_members_list/"}.`);
+      console.error(`::error::parliament.mn listed only ${roster.length} members (${active} active now): nobody was marked inactive. Check ${ROSTER_URL}.`);
       process.exitCode = 1;
     } else {
       const current = roster.map((r) => r.parliamentMemberId);

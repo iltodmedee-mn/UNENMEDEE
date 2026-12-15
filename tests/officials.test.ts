@@ -50,7 +50,7 @@ describe("ХАСХОМ declarations", () => {
     const empty = Object.fromEntries(Object.keys(sample).map((k) => [k, k === "year" ? 2024 : null]));
     const rows = parseDeclarations({ retdata: [empty] });
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].totalAssets, null);
+    assert.deepEqual([rows[0].totalAssets, rows[0].savings, rows[0].otherAssets], [null, null, null]);
   });
 });
 
@@ -161,5 +161,37 @@ describe("parliament.mn after its 2026-11-27 move", () => {
     assert.equal(d.xacxomId, "5869981");
     assert.equal(d.electionKnown, false);
     assert.equal(d.constituency, null);
+  });
+
+  it("reads election results from /api/election/members/{id}/results/ and prefers the Гишүүн seat term", async () => {
+    const { electionResultsUrl, parseElectionResults, parseRoster } = await import("@/lib/officials/parliament");
+    assert.equal(electionResultsUrl(1), "https://parliament.mn/api/election/members/1/results/");
+    const maj = parseElectionResults({
+      count: 1,
+      results: [{ election: { election_date: "2024-06-28", is_current: true }, election_system: "MAJORITARIAN", constituency: { name: "Говь-Алтай, Завхан, Ховд, Увс" }, votes_received: 79826 }],
+    });
+    assert.deepEqual(maj, { constituency: "Говь-Алтай, Завхан, Ховд, Увс", votes: 79826, electionSystem: "MAJORITARIAN", electionKnown: true });
+
+    const prop = parseElectionResults({
+      count: 1,
+      results: [{ election: { election_date: "2024-06-28", is_current: true }, election_system: "PROPORTIONAL", constituency: null, votes_received: null }],
+    });
+    assert.deepEqual(prop, { constituency: null, votes: null, electionSystem: "PROPORTIONAL", electionKnown: true });
+
+    const [speaker] = parseRoster({
+      members: [
+        {
+          id: 1,
+          first_name: "Бямбацогт",
+          last_name: "Сандаг",
+          positions: [
+            { name: "Дарга", unit_type: "PARLIAMENT", start_date: "2026-04-02", end_date: "2028-07-01" },
+            { name: "Гишүүн", unit_type: "PARLIAMENT", start_date: "2024-07-02", end_date: "2028-08-02" },
+          ],
+        },
+      ],
+    });
+    assert.equal(speaker.termStart, "2024-07-02");
+    assert.equal(speaker.termEnd, "2028-08-02");
   });
 });

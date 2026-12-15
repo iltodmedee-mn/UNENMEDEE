@@ -6,7 +6,7 @@ import { formatUsd } from "@/lib/format";
 
 const AXIS = { fontSize: 12, fill: "var(--color-text-tertiary)" };
 
-function MoneyTooltip({ active, payload, label }: Partial<TooltipContentProps<number, string>>) {
+function MoneyTooltip({ active, payload, label, showTotal = true }: Partial<TooltipContentProps<number, string>> & { showTotal?: boolean }) {
   // A month whose income nobody entered is null, not $0: it has no bar and no tooltip line.
   const shown = (payload ?? []).filter((p) => p.value !== null && p.value !== undefined);
   if (!active || !shown.length) return null;
@@ -20,7 +20,7 @@ function MoneyTooltip({ active, payload, label }: Partial<TooltipContentProps<nu
           {p.name}: <span className="font-semibold text-primary tabular-nums">{formatUsd(Number(p.value ?? 0), 4)}</span>
         </p>
       ))}
-      {shown.length > 1 && <p className="mt-1 border-t border-line pt-1 text-tertiary">Нийт: {formatUsd(total, 4)}</p>}
+      {showTotal && shown.length > 1 && <p className="mt-1 border-t border-line pt-1 text-tertiary">Нийт: {formatUsd(total, 4)}</p>}
     </div>
   );
 }
@@ -75,7 +75,7 @@ export function LedgerChart({ data }: { data: { month: string; expenses: number;
           <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
           <XAxis dataKey="month" tick={AXIS} tickLine={false} axisLine={false} />
           <YAxis tick={AXIS} tickLine={false} axisLine={false} width={56} tickFormatter={(v: number) => formatUsd(v, 0)} />
-          <Tooltip content={<MoneyTooltip />} cursor={{ fill: "var(--color-bg-secondary)" }} />
+          <Tooltip content={<MoneyTooltip showTotal={false} />} cursor={{ fill: "var(--color-bg-secondary)" }} />
           <Legend formatter={LegendText} iconType="square" iconSize={10} />
           <Bar dataKey="expenses" name="Зардал" fill="var(--series-1)" radius={[4, 4, 0, 0]} />
           <Bar dataKey="income" name="Орлого (зар + хандив)" fill="var(--series-2)" radius={[4, 4, 0, 0]} />
@@ -135,7 +135,7 @@ export function GroupedBarChart({
           <Tooltip formatter={(v, name) => [`${fmt(Number(v))} ${unit}`, name]} cursor={{ fill: "var(--color-bg-secondary)" }} {...TOOLTIP_STYLE} />
           <Legend formatter={LegendText} iconType="square" iconSize={10} />
           {series.map((s, i) => (
-            <Bar key={s.key} dataKey={s.key} name={s.name} fill={`var(--series-${i + 1})`} radius={[3, 3, 0, 0]} />
+            <Bar key={s.key} dataKey={s.key} name={s.name} fill={SERIES[i % SERIES.length]} radius={[3, 3, 0, 0]} />
           ))}
         </BarChart>
       </ResponsiveContainer>

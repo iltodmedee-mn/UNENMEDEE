@@ -131,7 +131,7 @@ function facebook(pageId: string, token: string): Platform {
 }
 
 function threads(token: string): Platform {
-  const make = (post: { text: string; link: string }) => ({ preview: `${post.link}\n${post.text}`, publish: () => publishThreads({ token, post }) });
+  const make = (post: { text: string; link: string; imageUrl?: string }) => ({ preview: `${post.imageUrl ?? post.link}\n${post.text}`, publish: () => publishThreads({ token, post }) });
   return {
     name: "threads",
     digest: (d) => make(threadsDigestPost(d)),

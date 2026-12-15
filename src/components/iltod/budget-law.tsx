@@ -20,8 +20,9 @@ export const mnt = (million: number): string => formatMntShort(million * 1e6);
 /** сая ₮ → тэрбум with one decimal for the aimag table ("1 564.3"), "—" when the law has no row. */
 export function billions(million: number | undefined): string {
   if (!million) return "—";
-  const [int, dec] = (million / 1000).toFixed(1).split(".");
-  return `${formatNumber(Number(int))}.${dec}`;
+  const sign = million < 0 ? "-" : "";
+  const [int, dec] = (Math.abs(million) / 1000).toFixed(1).split(".");
+  return `${sign}${formatNumber(Number(int))}.${dec}`;
 }
 
 /** Share of the 36 rows' sum, one decimal. */
@@ -33,9 +34,12 @@ function GovernorBar({ g, max }: { g: Governor; max: number }) {
   const capital = g.capital + (g.foreign ?? 0);
   // Sub-lines drop the "₮": the total next to them carries it.
   const m = (x: number) => mnt(x).replace(/ ₮$/u, "");
-  const sub = g.interest
-    ? `Урсгал ${m(g.current)}, үүнээс зээлийн хүү ${m(g.interest)} · хөрөнгө ${m(g.capital)} · гадаад зээл, тусламжаас ${m(g.foreign ?? 0)}`
-    : `Урсгал ${m(g.current)} · хөрөнгө ${m(g.capital)}`;
+  const parts = [
+    g.interest ? `Урсгал ${m(g.current)}, үүнээс зээлийн хүү ${m(g.interest)}` : `Урсгал ${m(g.current)}`,
+    `хөрөнгө ${m(g.capital)}`,
+    ...(g.foreign ? [`гадаад зээл, тусламжаас ${m(g.foreign)}`] : []),
+  ];
+  const sub = parts.join(" · ");
   return (
     <li className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-3 text-sm">

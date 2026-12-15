@@ -35,7 +35,10 @@ export interface MacroSnapshot {
 const FX_CODES = ["USD", "CNY", "EUR", "RUB", "KRW", "JPY", "GBP"];
 
 export function buildSnapshot(raw: { policy: Row[]; inflation: Row[]; fx: Row[]; gold: Row[]; reserves: Row[] }): MacroSnapshot {
-  const byKey = (rows: Row[], key: string) => [...rows].sort((a, b) => String(a[key]).localeCompare(String(b[key])));
+  const byKey = (rows: Row[], key: string) =>
+    rows
+      .filter((r) => typeof r[key] === "string" && r[key].trim().length > 0)
+      .sort((a, b) => String(a[key]).localeCompare(String(b[key])));
   const policy = byKey(raw.policy, "EFFECTIVE_FROM").filter((r) => parseNumber(r.POLICY_RATE) !== null);
   const infl = byKey(raw.inflation, "STAT_DATE").filter((r) => parseNumber(r.STATE_YEARLY) !== null || parseNumber(r.UB_YEARLY) !== null);
   const fx = byKey(raw.fx, "RATE_DATE").filter((r) => parseNumber(r.USD) !== null);

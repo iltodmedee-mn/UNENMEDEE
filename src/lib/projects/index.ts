@@ -39,8 +39,9 @@ export function whenLabel(w: When): string {
 /** Whole years and months between two dates (floor), never negative. */
 export function yearsSince(from: When, today: Date): { years: number; months: number } {
   const a = whenToDate(from);
-  let months = (today.getUTCFullYear() - a.getUTCFullYear()) * 12 + (today.getUTCMonth() - a.getUTCMonth());
-  if (today.getUTCDate() < a.getUTCDate()) months -= 1;
+  const ub = new Date(today.getTime() + 8 * 3_600_000);
+  let months = (ub.getUTCFullYear() - a.getUTCFullYear()) * 12 + (ub.getUTCMonth() - a.getUTCMonth());
+  if (ub.getUTCDate() < a.getUTCDate()) months -= 1;
   months = Math.max(0, months);
   return { years: Math.floor(months / 12), months: months % 12 };
 }

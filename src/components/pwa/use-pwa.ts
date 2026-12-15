@@ -3,6 +3,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 
 import { sendTestPush, setFollows, subscribePush, unsubscribePush } from "@/app/push-actions";
+import { INSTALLED_KEY } from "@/lib/install-ask";
 import { FOLLOW_KEY, parseFollows } from "@/lib/officials/follow";
 import { track } from "@/lib/track";
 
@@ -38,6 +39,9 @@ if (typeof window !== "undefined") {
     promptListeners.forEach((l) => l());
   });
   window.addEventListener("appinstalled", () => {
+    try {
+      localStorage.setItem(INSTALLED_KEY, "1");
+    } catch {}
     deferredPrompt = null;
     promptListeners.forEach((l) => l());
   });
@@ -111,6 +115,14 @@ function rememberPush(on: boolean) {
   }
 }
 
+function subAuth(sub: PushSubscription | null): string | null {
+  try {
+    return (sub?.toJSON() as { keys?: { auth?: string } } | undefined)?.keys?.auth ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const RESENT_KEY = "iltod-push-sent";
 const RESEND_EVERY_MS = 24 * 3_600_000;
 
@@ -124,7 +136,8 @@ async function resendSubscription(sub: PushSubscription) {
     if (!res.ok) return;
     localStorage.setItem(RESENT_KEY, String(Date.now()));
     const follows = parseFollows(localStorage.getItem(FOLLOW_KEY));
-    if (follows.length) await setFollows(sub.endpoint, follows);
+    const auth = subAuth(sub);
+    if (follows.length && auth) await setFollows(sub.endpoint, follows, auth);
   } catch {
     // Offline or private mode: the next visit tries again.
   }
@@ -132,14 +145,24 @@ async function resendSubscription(sub: PushSubscription) {
 
 async function renewSubscription() {
   try {
-    if (Notification.permission !== "granted" || !VAPID_PUBLIC_KEY) return;
+    if (!VAPID_PUBLIC_KEY) return;
+    if (Notification.permission === "denied") {
+      setSharedSub(null);
+      rememberPush(false);
+      return;
+    }
+    if (Notification.permission !== "granted") {
+      setSharedSub(null);
+      return;
+    }
     const reg = await navigator.serviceWorker.ready;
     const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) }));
     const res = await subscribePush(JSON.parse(JSON.stringify(sub)));
     if (!res.ok) return;
     setSharedSub(sub);
     const follows = parseFollows(localStorage.getItem(FOLLOW_KEY));
-    if (follows.length) await setFollows(sub.endpoint, follows);
+    const auth = subAuth(sub);
+    if (follows.length && auth) await setFollows(sub.endpoint, follows, auth);
   } catch {
     // The next visit with the 🔔 sheet open can turn it on again.
   }
@@ -168,6 +191,11 @@ export function usePwa() {
     if (!deferredPrompt) return false;
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === "accepted") {
+      try {
+        localStorage.setItem(INSTALLED_KEY, "1");
+      } catch {}
+    }
     deferredPrompt = null;
     window.__iltodBip = null;
     promptListeners.forEach((l) => l());
@@ -197,7 +225,8 @@ export function usePwa() {
       rememberPush(true);
       track("Push subscribe", { app: window.matchMedia("(display-mode: standalone)").matches ? "installed" : "browser", new: !existing });
       const follows = parseFollows(localStorage.getItem(FOLLOW_KEY));
-      if (follows.length) await setFollows(sub.endpoint, follows);
+      const auth = subAuth(sub);
+      if (follows.length && auth) await setFollows(sub.endpoint, follows, auth);
     } catch {
       setError("Мэдэгдэл асааж чадсангүй. Дахин оролдоно уу.");
     } finally {
@@ -210,7 +239,8 @@ export function usePwa() {
     setBusy(true);
     setError(null);
     try {
-      await unsubscribePush(subscription.endpoint);
+      const auth = subAuth(subscription);
+      if (auth) await unsubscribePush(subscription.endpoint, auth);
       await subscription.unsubscribe();
       setSharedSub(null);
       rememberPush(false);
@@ -226,7 +256,12 @@ export function usePwa() {
     if (!subscription) return;
     setTestState("sending");
     try {
-      const res = await sendTestPush(subscription.endpoint);
+      const auth = subAuth(subscription);
+      if (!auth) {
+        setTestState("Мэдэгдэл бүртгэгдээгүй байна.");
+        return;
+      }
+      const res = await sendTestPush(subscription.endpoint, auth);
       setTestState(res.ok ? "sent" : (res.error ?? "Илгээж чадсангүй."));
     } catch {
       setTestState("Илгээж чадсангүй. Холболтоо шалгаад дахин оролдоно уу.");
@@ -248,6 +283,7 @@ export function usePwa() {
     needsInstallForPush: isIOS && !isStandalone,
     subscribed: subscription !== null,
     endpoint: subscription?.endpoint ?? null,
+    pushAuth: subAuth(subscription),
     enablePush,
     disablePush,
     busy,

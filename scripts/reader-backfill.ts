@@ -21,7 +21,7 @@ import { READER_BATCH, READER_MAX_ATTEMPTS, ReaderBatchSchema, readerMessages, r
 import { AIUnavailableError, callAIWithFallback } from "@/lib/ai/router";
 import { dbBudgetGuard, dbUsageLogger } from "@/lib/ai/usage-log";
 import { FEED_MIN_IMPORTANCE } from "@/lib/seo";
-import { errorDetail } from "@/lib/log-safe";
+import { errorDetail, errorLine } from "@/lib/log-safe";
 
 const { values } = parseArgs({ options: { limit: { type: "string", default: "64" }, days: { type: "string", default: "30" } } });
 
@@ -82,7 +82,7 @@ async function main() {
       }
       console.log(`  ✓ ${batch.length} via ${res.provider}/${res.model} → ${batch.length - missed.length} headlines`);
     } catch (err) {
-      console.error(`  ✗ batch ${i / READER_BATCH + 1}: ${err instanceof Error ? err.message.split("\n")[0] : err}`);
+      console.error(`  ✗ batch ${i / READER_BATCH + 1}: ${errorLine(err)}`);
       if (err instanceof AIUnavailableError) break;
     }
   }

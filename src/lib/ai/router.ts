@@ -513,23 +513,31 @@ export async function callAIWithFallback<S extends z.ZodTypeAny>(opts: CallOptio
         }
         if (isBadReply(err, message)) {
           // One repair attempt on the same provider, then move on (a cut-off reply gets twice the tokens).
-          messages = [
-            ...opts.messages,
-            { role: "assistant", content: err instanceof SchemaError || err instanceof TruncatedError ? err.reply.slice(0, 4_000) : "" },
-            // A JSON parse error quotes the reply (and so the source text): only a schema error's own words go back (audit S-12).
-            { role: "user", content: `Хариулт буруу байна (${err instanceof SchemaError ? message.slice(0, 200) : "JSON задлагдсангүй"}). Зөвхөн заасан бүтэцтэй, хүчинтэй JSON буцаа.` },
-          ];
+          messages =
+            err instanceof TruncatedError
+              ? [
+                  ...opts.messages,
+                  { role: "user", content: "Өмнөх хариулт тасарсан. Товч бөгөөд бүрэн, хүчинтэй JSON буцаа." },
+                ]
+              : [
+                  ...opts.messages,
+                  { role: "assistant", content: err instanceof SchemaError ? err.reply.slice(0, 1_200) : "" },
+                  // A JSON parse error quotes the reply (and so the source text): only a schema error's own words go back (audit S-12).
+                  { role: "user", content: `Хариулт буруу байна (${err instanceof SchemaError ? message.slice(0, 200) : "JSON задлагдсангүй"}). Зөвхөн заасан бүтэцтэй, хүчинтэй JSON буцаа.` },
+                ];
           continue;
         }
         if (isRetryableRateLimit(err) && attempt === 0) {
-          // Free-tier per-minute quota. Another $0 provider next in line: switch now.
-          // Only paid ones left: wait once and retry this free one instead of paying.
-          // A tripped provider later in the chain is not "another free one": it would be skipped,
-          // and the call would fall through to the paid providers without waiting for this one.
-          // By the price table on purpose, not `isPaid`: Requesty's default model costs $0 per token
-          // (it "is paid" only so another model would stay inside the USD budget), and a 429 on a
-          // free provider should move to it at once rather than wait (tests/limits.test.ts).
-          if (chain.slice(index + 1).some((next) => getPrice(next.provider).input === 0 && getPrice(next.provider).output === 0 && tripCount(next.provider) < PROVIDER_TRIP)) break;
+          // Free-tier per-minute quota. Another usable $0 provider next in line: switch now.
+          // Only paid or exhausted ones left: wait once and retry this free one instead of paying.
+          let hasUsableFree = false;
+          for (const next of chain.slice(index + 1)) {
+            if (getPrice(next.provider).input === 0 && getPrice(next.provider).output === 0 && tripCount(next.provider) < PROVIDER_TRIP && (await budget.check(next.provider)).ok) {
+              hasUsableFree = true;
+              break;
+            }
+          }
+          if (hasUsableFree) break;
           await new Promise((r) => setTimeout(r, Number(process.env.AI_RATE_LIMIT_WAIT_MS ?? 20_000)));
           continue;
         }

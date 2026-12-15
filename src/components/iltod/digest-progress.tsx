@@ -49,7 +49,7 @@ export function DigestProgress({ ids, edition }: { ids: number[]; edition: numbe
   const today = useToday();
   const count = ids.filter((id) => read.has(id)).length;
   const streak = today ? currentStreak(parseStreak(streakRaw), today) : 0;
-  const done = count === ids.length;
+  const done = ids.length > 0 && count === ids.length;
   return (
     <div className="flex flex-col gap-2 border-y border-line-soft py-3">
       <div className="label-mono flex flex-wrap items-center gap-3 text-tertiary">

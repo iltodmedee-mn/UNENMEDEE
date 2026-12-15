@@ -77,10 +77,14 @@ export function parseDeclarations(json: unknown): Declaration[] {
     .map((r) => r.data);
   const byYear = new Map<number, Declaration>();
   for (const r of rows) {
-    const savings = sum(r.savings_mon_total, r.savings_other_total, r.savings_cash);
-    const other = sum(r.animal_total_value, r.total_treasure_value, r.stock_total_value, r.license_total_value, r.virtual_value);
+    const savingsFields = [r.savings_mon_total, r.savings_other_total, r.savings_cash];
+    const otherFields = [r.animal_total_value, r.total_treasure_value, r.stock_total_value, r.license_total_value, r.virtual_value];
+    const hasSavings = savingsFields.some((v) => v !== null && v !== undefined);
+    const hasOther = otherFields.some((v) => v !== null && v !== undefined);
+    const savings = sum(...savingsFields);
+    const other = sum(...otherFields);
     const assets = sum(r.total_construction_value, r.transport_total_value, r.land_total_value, savings, r.receivable_total, other);
-    const filed = [r.total_construction_value, r.transport_total_value, r.land_total_value, r.savings_mon_total, r.savings_other_total, r.savings_cash, r.receivable_total, r.animal_total_value, r.total_treasure_value, r.stock_total_value, r.license_total_value, r.virtual_value].some((v) => v !== null && v !== undefined);
+    const filed = [r.total_construction_value, r.transport_total_value, r.land_total_value, ...savingsFields, r.receivable_total, ...otherFields].some((v) => v !== null && v !== undefined);
     const details = Object.fromEntries(
       Object.entries({ transports: r.transports, lands: r.lands, lenders: r.lenders, stocks: r.stock_owner_name, virtuals: r.virtuals, gifts: r.gift_type, organization: r.org_names }).filter(
         (e): e is [string, string] => e[1] !== null,
@@ -95,9 +99,9 @@ export function parseDeclarations(json: unknown): Declaration[] {
       buildingsValue: toMnt(r.total_construction_value),
       transportValue: toMnt(r.transport_total_value),
       landValue: toMnt(r.land_total_value),
-      savings: toMnt(savings),
+      savings: hasSavings ? toMnt(savings) : null,
       receivables: toMnt(r.receivable_total),
-      otherAssets: toMnt(other),
+      otherAssets: hasOther ? toMnt(other) : null,
       loans: toMnt(r.loan_total_balance ?? r.loan_total_value),
       gifts: toMnt(r.gift_total_value),
       totalAssets: filed ? toMnt(assets) : null,

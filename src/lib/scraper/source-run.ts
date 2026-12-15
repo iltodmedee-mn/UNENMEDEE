@@ -97,8 +97,8 @@ export class SourceRun {
    * error and nothing stored was not tried, so it keeps its place; any other source is recorded as
    * it stands, so a dead site backs off instead of sitting at the front of the queue for days.
    */
-  browserUnavailable(): void {
-    if (this.jsListing && !this.listingError && this.insertedCount === 0) this.isReached = false;
+  browserUnavailable(hasBrowserArticles = false): void {
+    if ((this.jsListing || hasBrowserArticles) && !this.listingError && this.insertedCount === 0 && this.knownCount === 0) this.isReached = false;
   }
 
   // ------------------------------------------------------------ reads

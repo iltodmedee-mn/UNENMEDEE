@@ -1,6 +1,8 @@
 import { after } from "next/server";
 
+import { errorLine } from "@/lib/log-safe";
 import { getDigests, getPlaceFeed, search } from "@/lib/queries";
+import { readBytesWithLimit } from "@/lib/read-body";
 import {
   aimagReply,
   editOriginal,
@@ -39,7 +41,9 @@ async function answer(i: Interaction): Promise<string> {
 export async function POST(req: Request) {
   const publicKey = process.env.DISCORD_PUBLIC_KEY?.trim();
   if (!publicKey) return new Response("not configured", { status: 404 });
-  const raw = Buffer.from(await req.arrayBuffer());
+  const bodyRes = await readBytesWithLimit(req, 64_000);
+  if (!bodyRes.ok) return new Response("payload too large", { status: 413 });
+  const raw = bodyRes.bytes;
   if (!validDiscordSignature(raw, req.headers.get("x-signature-ed25519"), req.headers.get("x-signature-timestamp"), publicKey)) {
     return new Response("invalid request signature", { status: 401 });
   }
@@ -60,10 +64,10 @@ export async function POST(req: Request) {
       try {
         content = await answer(i);
       } catch (err) {
-        console.error("[discord]", err instanceof Error ? err.message : err);
+        console.error("[discord]", errorLine(err));
         content = "Уучлаарай, түр алдаа гарлаа 😵 Дахиад оролдоорой.";
       }
-      await editOriginal(i, content).catch((err: unknown) => console.error("[discord]", err instanceof Error ? err.message : err));
+      await editOriginal(i, content).catch((err: unknown) => console.error("[discord]", errorLine(err)));
     });
     return Response.json({ type: ResponseType.DEFERRED });
   }

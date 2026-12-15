@@ -3,7 +3,9 @@ import { after } from "next/server";
 
 import { getDb, hasDatabase } from "@/db";
 import { appSettings } from "@/db/schema";
+import { errorLine } from "@/lib/log-safe";
 import { getDigests, search } from "@/lib/queries";
+import { readBytesWithLimit } from "@/lib/read-body";
 import { recordSiteError } from "@/lib/site-errors";
 import { INSTAGRAM_SETTINGS_KEY } from "@/lib/social/instagram";
 import {
@@ -104,7 +106,9 @@ async function note(err: unknown): Promise<void> {
 }
 
 export async function POST(req: Request) {
-  const raw = Buffer.from(await req.arrayBuffer());
+  const bodyRes = await readBytesWithLimit(req, 512_000);
+  if (!bodyRes.ok) return new Response("payload too large", { status: 413 });
+  const raw = bodyRes.bytes;
   const s = await settings();
   const signature = req.headers.get("x-hub-signature-256");
   if (!s) return new Response("forbidden", { status: 403 });
@@ -138,8 +142,9 @@ export async function POST(req: Request) {
     );
     for (const [i, r] of results.entries()) {
       if (r.status !== "rejected") continue;
-      console.error("[messenger]", r.reason instanceof Error ? r.reason.message : r.reason);
-      await note(new Error(`${messages[i].channel} reply failed: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`));
+      const msg = errorLine(r.reason);
+      console.error("[messenger]", msg);
+      await note(new Error(`${messages[i].channel} reply failed: ${msg}`));
     }
   });
   return new Response("EVENT_RECEIVED");

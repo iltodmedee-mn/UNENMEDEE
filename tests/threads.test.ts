@@ -71,8 +71,29 @@ describe("threads posts", () => {
       "GET https://graph.threads.com/v1.0/c1",
       "POST https://graph.threads.com/v1.0/me/threads_publish",
     ]);
-    const bad = (async () => Response.json({ error: { message: "Invalid OAuth access token", code: 190 } }, { status: 400 })) as unknown as typeof fetch;
-    const err = await publishThreads({ token: "SECRET", post: { text: "x", link: "y" }, fetchImpl: bad }).catch((e: Error) => e);
-    assert.ok(err instanceof Error && err.message.includes("code 190") && !err.message.includes("SECRET"));
+    const bad = (async () => Response.json({ error: { message: "Invalid OAuth access token", code: 190, error_subcode: 463 } }, { status: 400 })) as unknown as typeof fetch;
+    const err = await publishThreads({ token: "SECRET", post: { text: "x", link: "y" }, fetchImpl: bad, sleep: async () => {} }).catch((e: Error) => e);
+    assert.ok(err instanceof Error && err.message.includes("(create)") && err.message.includes("code 190") && err.message.includes("subcode 463") && !err.message.includes("SECRET"));
+  });
+
+  it("retries transient Threads 400 (code 24) container-replication lags on status and publish", async () => {
+    let statusTry = 0;
+    let publishTry = 0;
+    const f = (async (url: string) => {
+      if (url.endsWith("/me/threads")) return Response.json({ id: "c1" });
+      if (url.includes("/c1?")) {
+        if (++statusTry === 1) return Response.json({ error: { message: "The requested resource does not exist", code: 24, error_subcode: 4279009 } }, { status: 400 });
+        return Response.json({ status: "FINISHED" });
+      }
+      if (url.endsWith("/threads_publish")) {
+        if (++publishTry === 1) return Response.json({ error: { message: "The requested resource does not exist", code: 24, is_transient: true } }, { status: 400 });
+        return Response.json({ id: "p24" });
+      }
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const id = await publishThreads({ token: "T", post: { text: "x", link: "https://iltodmedee.mn/digest", imageUrl: "https://iltodmedee.mn/ig-image?d=99" }, fetchImpl: f, sleep: async () => {} });
+    assert.equal(id, "p24");
+    assert.equal(statusTry, 2);
+    assert.equal(publishTry, 2);
   });
 });

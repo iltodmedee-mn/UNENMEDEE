@@ -32,10 +32,12 @@ describe("money map places", () => {
     assert.equal(aimagOf({ governor: "Эрүүл мэндийн сайд", orgName: "Налайх эрүүл мэндийн төв" }), "Улаанбаатар", "a name no sum shares stands alone");
     // Sükhbaatar the aimag, not the Ulaanbaatar district
     assert.equal(aimagOf({ governor: null, orgName: "Сүхбаатар аймгийн Засаг даргын Тамгын газар" }), "Сүхбаатар");
+    assert.equal(aimagOf({ governor: "Говь-сүмбэр аймгийн ЗДТГ", orgName: "Барилга" }), "Говьсүмбэр");
   });
 
   it("a sum, town or district the text names, inside that aimag only", () => {
     assert.equal(placeIn("Өмнөговь аймгийн Даланзадгад хотын захирагчийн ажлын алба", "Өмнөговь")?.name, "Даланзадгад");
+    assert.equal(placeIn("Дорнод аймгийн Чойбалсан сумын ЗДТГ", "Дорнод")?.kind, "sum");
     assert.equal(placeIn("Сонгинохайрхан дүүргийн засаг даргын тамгын газар", "Улаанбаатар")?.kind, "district");
     // Sums that moved to Дархан-Уул (1994) and Говьсүмбэр, and Увс sums once spelled with γ / ɵ.
     assert.equal(placeIn("Шарынгол сумын ЗДТГ", "Дархан-Уул")?.name, "Шарынгол");

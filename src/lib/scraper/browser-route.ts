@@ -14,11 +14,19 @@
 export interface FetchedResponse {
   status(): number;
   headers(): Record<string, string>;
+  dispose?(): Promise<void>;
 }
 
 /** The part of Playwright's Route this uses (a fake in tests). */
 export interface GuardedRoute<R extends FetchedResponse = FetchedResponse> {
-  request(): { url(): string; method(): string; headers(): Record<string, string>; postDataBuffer(): Buffer | null; resourceType(): string };
+  request(): {
+    url(): string;
+    method(): string;
+    headers(): Record<string, string>;
+    allHeaders?(): Promise<Record<string, string>>;
+    postDataBuffer(): Buffer | null;
+    resourceType(): string;
+  };
   abort(errorCode?: string): Promise<void>;
   continue(): Promise<void>;
   fetch(options: { maxRedirects: number }): Promise<R>;
@@ -38,6 +46,7 @@ export interface RouteGuards {
   certTrusted(url: string): Promise<boolean>;
   exempt(url: URL): boolean;
   fetchExempt(req: { url: string; method: string; headers: Record<string, string>; body: Buffer | null }): Promise<ExemptResponse>;
+  onError?(url: string, err: unknown): void;
 }
 
 /** Headers a fulfilled response must not carry: Node already decoded the body and knows its length. */
@@ -66,7 +75,8 @@ export async function guardRoute<R extends FetchedResponse>(route: GuardedRoute<
   // error thrown from a route handler is unhandled and would end the whole crawl.
   try {
     await checkAndForward(route, g);
-  } catch {
+  } catch (err) {
+    g.onError?.(route.request().url(), err);
     await route.abort("failed").catch(() => {});
   }
 }
@@ -84,7 +94,8 @@ async function checkAndForward<R extends FetchedResponse>(route: GuardedRoute<R>
   if (url.protocol !== "http:" && url.protocol !== "https:") return route.continue();
   if (!(await g.isPublicHost(url.hostname))) return route.abort("addressunreachable");
   if (g.exempt(url)) {
-    const res = await g.fetchExempt({ url: url.toString(), method: req.method(), headers: req.headers(), body: req.postDataBuffer() });
+    const hdrs = req.allHeaders ? await req.allHeaders() : req.headers();
+    const res = await g.fetchExempt({ url: url.toString(), method: req.method(), headers: hdrs, body: req.postDataBuffer() });
     const next = redirectTarget(res.status, res.headers, url);
     if (next && !(await targetAllowed(next, g))) return route.abort("blockedbyclient");
     const headers = Object.fromEntries(Object.entries(res.headers).filter(([k]) => !DROP.has(k.toLowerCase())));
@@ -93,6 +104,9 @@ async function checkAndForward<R extends FetchedResponse>(route: GuardedRoute<R>
   if (!(await g.certTrusted(url.toString()))) return route.abort("failed");
   const response = await route.fetch({ maxRedirects: 0 });
   const next = redirectTarget(response.status(), response.headers(), url);
-  if (next && !(await targetAllowed(next, g))) return route.abort("blockedbyclient");
+  if (next && !(await targetAllowed(next, g))) {
+    await response.dispose?.().catch(() => {});
+    return route.abort("blockedbyclient");
+  }
   return route.fulfill({ response });
 }

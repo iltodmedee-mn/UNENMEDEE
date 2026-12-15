@@ -35,10 +35,17 @@ const round = (n: number, digits = 2) => Math.round(n * 10 ** digits) / 10 ** di
 
 const FX_CODES = ["USD", "CNY", "EUR", "RUB", "KRW", "JPY", "GBP"];
 
+function realDate(raw: string): string | null {
+  const d = raw.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const ms = Date.parse(`${d}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d ? d : null;
+}
+
 export function fxHighlight(rows: Row[]): DatasetHighlight | null {
   const byDate = new Map<string, Map<string, { name: string; rate: number }>>();
   for (const r of rows) {
-    const date = str(r, "date").slice(0, 10);
+    const date = realDate(str(r, "date"));
     const code = str(r, "EN");
     const rate = num(r, "Rate");
     if (!date || !code || rate === null) continue;
@@ -117,7 +124,7 @@ export function salaryHighlight(rows: Row[]): DatasetHighlight | null {
 
 export function blacklistHighlight(rows: Row[], today = new Date()): DatasetHighlight | null {
   if (rows.length === 0) return null;
-  const day = today.toISOString().slice(0, 10);
+  const day = new Date(today.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
   const items = rows
     .map((r) => ({
       name: str(r, "Байгууллагын нэр"),

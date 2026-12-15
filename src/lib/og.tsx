@@ -17,12 +17,20 @@ export const OG_SIZE = { width: 1200, height: 630 };
 const FONT_FAMILY = "Inter";
 let fonts: Promise<Buffer> | undefined;
 function loadFonts() {
-  fonts ??= readFile(join(process.cwd(), "src/assets/fonts/inter-700.woff"));
+  fonts ??= readFile(join(process.cwd(), "src/assets/fonts/inter-700.woff")).catch((e) => {
+    fonts = undefined;
+    throw e;
+  });
   return fonts;
 }
 let mark: Promise<string> | undefined;
 function loadMark() {
-  mark ??= readFile(join(process.cwd(), "src/assets/brand/mark.png")).then((b) => `data:image/png;base64,${b.toString("base64")}`);
+  mark ??= readFile(join(process.cwd(), "src/assets/brand/mark.png"))
+    .then((b) => `data:image/png;base64,${b.toString("base64")}`)
+    .catch((e) => {
+      mark = undefined;
+      throw e;
+    });
   return mark;
 }
 
@@ -33,8 +41,14 @@ const MONO_FAMILY = "JetBrainsMono";
 let displayFont: Promise<Buffer> | undefined;
 let monoFont: Promise<Buffer> | undefined;
 function loadCardFonts() {
-  displayFont ??= readFile(join(process.cwd(), "src/assets/fonts/inter-display-750.woff"));
-  monoFont ??= readFile(join(process.cwd(), "src/assets/fonts/jetbrains-mono-500.woff"));
+  displayFont ??= readFile(join(process.cwd(), "src/assets/fonts/inter-display-750.woff")).catch((e) => {
+    displayFont = undefined;
+    throw e;
+  });
+  monoFont ??= readFile(join(process.cwd(), "src/assets/fonts/jetbrains-mono-500.woff")).catch((e) => {
+    monoFont = undefined;
+    throw e;
+  });
   return Promise.all([displayFont, monoFont]);
 }
 

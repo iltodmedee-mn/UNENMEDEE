@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { ADMIN_COOKIE, adminConfigured, checkPassword, createToken, isAdmin, SESSION_MAX_AGE_S } from "@/lib/admin-auth";
+import { errorLine } from "@/lib/log-safe";
 import { clientIp, failureLimiter } from "@/lib/rate-limit";
 
 /**
@@ -54,7 +55,7 @@ export async function logout() {
       const { revokeSessions } = await import("@/lib/admin-session");
       await revokeSessions();
     } catch (err) {
-      console.error("[admin] could not revoke sessions:", err instanceof Error ? err.message : err);
+      console.error("[admin] could not revoke sessions:", errorLine(err));
     }
   }
   jar.delete(ADMIN_COOKIE);

@@ -1,12 +1,12 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 
 import { getDb, hasDatabase } from "@/db";
 import { pushSubscriptions } from "@/db/schema";
 import { MAX_FOLLOWS } from "@/lib/officials/follow";
-import { ipAllowed, isAllowedPushEndpoint, parseSubscribeRequest, TEST_PAYLOAD } from "@/lib/push/core";
+import { ipAllowed, isAllowedPushEndpoint, isAuthSecret, parseSubscribeRequest, TEST_PAYLOAD } from "@/lib/push/core";
 import { storeSubscription } from "@/lib/push/store";
 import { clientIp } from "@/lib/rate-limit";
 import { sendToEndpoint } from "@/lib/push/server";
@@ -17,6 +17,9 @@ import { sendToEndpoint } from "@/lib/push/server";
  */
 
 const BUSY = { ok: false, error: "Түр завгүй байна. Хэдэн минутын дараа дахин оролдоно уу." };
+const validAuth = (auth: unknown): auth is string => typeof auth === "string" && isAuthSecret(auth);
+const ownedBy = (endpoint: string, auth: string) =>
+  and(eq(pushSubscriptions.endpoint, endpoint), sql`rtrim(${pushSubscriptions.auth}, '=') = ${auth.replace(/=+$/, "")}`);
 
 export async function subscribePush(input: unknown): Promise<{ ok: boolean; error?: string }> {
   const req = parseSubscribeRequest(input);
@@ -28,18 +31,20 @@ export async function subscribePush(input: unknown): Promise<{ ok: boolean; erro
   return (await storeSubscription(req.sub, null)) ? { ok: true } : BUSY;
 }
 
-export async function unsubscribePush(endpoint: unknown): Promise<{ ok: boolean }> {
-  if (typeof endpoint !== "string" || !isAllowedPushEndpoint(endpoint) || !hasDatabase()) return { ok: false };
-  await getDb().delete(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
-  return { ok: true };
+export async function unsubscribePush(endpoint: unknown, auth?: unknown): Promise<{ ok: boolean }> {
+  if (typeof endpoint !== "string" || !isAllowedPushEndpoint(endpoint) || !validAuth(auth) || !hasDatabase()) return { ok: false };
+  const deleted = await getDb().delete(pushSubscriptions).where(ownedBy(endpoint, auth)).returning({ id: pushSubscriptions.id });
+  return { ok: deleted.length > 0 };
 }
 
 // One test per endpoint per minute (per server instance): enough to stop button mashing.
 const lastTest = new Map<string, number>();
 
 /** Sends a test notification to the caller's own, already stored subscription. */
-export async function sendTestPush(endpoint: unknown): Promise<{ ok: boolean; error?: string }> {
-  if (typeof endpoint !== "string" || !isAllowedPushEndpoint(endpoint) || !hasDatabase()) return { ok: false, error: "Мэдэгдэл бүртгэгдээгүй байна." };
+export async function sendTestPush(endpoint: unknown, auth?: unknown): Promise<{ ok: boolean; error?: string }> {
+  if (typeof endpoint !== "string" || !isAllowedPushEndpoint(endpoint) || !validAuth(auth) || !hasDatabase()) return { ok: false, error: "Мэдэгдэл бүртгэгдээгүй байна." };
+  const [row] = await getDb().select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(ownedBy(endpoint, auth)).limit(1);
+  if (!row) return { ok: false, error: "Мэдэгдэл бүртгэгдээгүй байна." };
   const now = Date.now();
   if (now - (lastTest.get(endpoint) ?? 0) < 60_000) return { ok: false, error: "1 минутын дараа дахин оролдоно уу." };
   lastTest.set(endpoint, now);
@@ -53,9 +58,9 @@ export async function sendTestPush(endpoint: unknown): Promise<{ ok: boolean; er
 }
 
 /** "Миний гишүүн": stores which MPs this (already subscribed) browser follows. */
-export async function setFollows(endpoint: unknown, ids: unknown): Promise<{ ok: boolean }> {
-  if (typeof endpoint !== "string" || !isAllowedPushEndpoint(endpoint) || !hasDatabase() || !Array.isArray(ids)) return { ok: false };
+export async function setFollows(endpoint: unknown, ids: unknown, auth?: unknown): Promise<{ ok: boolean }> {
+  if (typeof endpoint !== "string" || !isAllowedPushEndpoint(endpoint) || !validAuth(auth) || !hasDatabase() || !Array.isArray(ids)) return { ok: false };
   const follows = [...new Set(ids.filter((x): x is number => Number.isInteger(x) && x > 0 && x < 1_000_000))].slice(0, MAX_FOLLOWS);
-  const updated = await getDb().update(pushSubscriptions).set({ followPoliticians: follows }).where(eq(pushSubscriptions.endpoint, endpoint)).returning({ id: pushSubscriptions.id });
+  const updated = await getDb().update(pushSubscriptions).set({ followPoliticians: follows }).where(ownedBy(endpoint, auth)).returning({ id: pushSubscriptions.id });
   return { ok: updated.length > 0 };
 }

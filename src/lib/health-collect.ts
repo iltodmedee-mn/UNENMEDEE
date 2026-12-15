@@ -135,13 +135,23 @@ export async function collectIntegrity(db: DB, now: Date): Promise<IntegritySnap
       .orderBy(sources.domain),
   ]);
   const n = (r: unknown) => Number((r as { rows: { n: unknown }[] }).rows[0]?.n ?? 0);
-  // Server errors readers hit in the last 24 h (src/instrumentation.ts → site_errors).
-  const errors = await db
-    .select({ route: siteErrors.route, message: siteErrors.message, count: siteErrors.count })
-    .from(siteErrors)
-    .where(gte(siteErrors.lastSeen, since24h))
-    .orderBy(desc(siteErrors.count))
-    .limit(5);
+  // Server errors readers hit in the last 24 h (src/instrumentation.ts → site_errors), kept
+  // separate from client browser errors so high-volume JS errors never crowd out server 500s.
+  const [serverErrors, clientErrors] = await Promise.all([
+    db
+      .select({ route: siteErrors.route, message: siteErrors.message, count: siteErrors.count })
+      .from(siteErrors)
+      .where(and(gte(siteErrors.lastSeen, since24h), sql`${siteErrors.route} NOT LIKE 'CLIENT %'`))
+      .orderBy(desc(siteErrors.count))
+      .limit(5),
+    db
+      .select({ route: siteErrors.route, message: siteErrors.message, count: siteErrors.count })
+      .from(siteErrors)
+      .where(and(gte(siteErrors.lastSeen, since24h), sql`${siteErrors.route} LIKE 'CLIENT %'`))
+      .orderBy(desc(siteErrors.count))
+      .limit(3),
+  ]);
+  const errors = [...serverErrors, ...clientErrors];
   // The pipeline fallback's last GitHub answer (pg_net keeps responses for a few hours): a 4xx means
   // the token or the URL is wrong and the fallback silently does nothing (Nov 7 2026: 403 for a day).
   const dispatch = await db

@@ -117,6 +117,7 @@ describe("watchdog collectors (PGlite)", () => {
     for (let i = 0; i < 3; i++) await recordSiteError(db, { method: "GET", path: "/article/x?utm=1", routePath: "/article/[slug]", err: new Error("boom") });
     await recordSiteError(db, { method: "GET", path: "/tax?a=b", err: new TypeError("bad") });
     await recordSiteError(db, { method: "GET", path: "/old", err: new Error("gone") });
+    for (let i = 0; i < 5; i++) await recordSiteError(db, { method: "CLIENT", path: "TypeError5", err: new Error("client noise") });
     // Pinned to the test's clock, not the real one: the 24 h cutoff is what is tested (audit T-3).
     await db.execute(sql`update site_errors set last_seen = ${ago(2).toISOString()}::timestamptz`);
     await db.execute(sql`update site_errors set last_seen = ${ago(30).toISOString()}::timestamptz where route = 'GET /old'`);
@@ -126,7 +127,7 @@ describe("watchdog collectors (PGlite)", () => {
     assert.deepEqual(i.tlsNewlyBroken, ["new.gov.mn"], "only the hosts that joined the list are named");
     assert.deepEqual(
       i.siteErrors?.map((e) => [e.route, e.count]),
-      [["GET /article/[slug]", 3], ["GET /tax", 1]],
+      [["GET /article/[slug]", 3], ["GET /tax", 1], ["CLIENT TypeError5", 5]],
     );
     assert.match(i.siteErrors?.[0].message ?? "", /boom/);
     assert.deepEqual(i.unreadableSources, ["mof.gov.mn (5/5)"]);

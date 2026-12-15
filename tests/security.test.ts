@@ -91,5 +91,9 @@ describe("tokens in URLs never reach a log (audit S-10)", () => {
       assert.ok(out.includes("access_token=REDACTED"));
       assert.ok(out.includes("x=1"), "the rest of the URL stays");
     }
+    const extra = new Error('{"access_token":"secret123"} appsecret_proof=proof999 Bearer abcdef1234567890');
+    const redacted = errorLine(extra, 500);
+    assert.ok(!/secret123|proof999|abcdef1234567890/.test(redacted), redacted);
+    assert.ok(redacted.includes('"access_token":"REDACTED"') && redacted.includes("appsecret_proof=REDACTED") && redacted.includes("Bearer REDACTED"));
   });
 });

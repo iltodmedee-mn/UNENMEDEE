@@ -219,5 +219,6 @@ describe("Nov 2026 audit: voice and filters", () => {
     assert.equal(spokenText("2026-11-01 100 айл"), "2026 оны арван нэгдүгээр сарын 1 100 айл");
     assert.equal(spokenText("11 дүгээр сарын 1 500 хүнд"), "арван нэгдүгээр сарын 1 500 хүнд");
     assert.equal(spokenText("2 500 000 төгрөг"), "2500000 төгрөг");
+    assert.equal(spokenText("08:05 цагт сарын 01-нээс"), "08:05 цагт сарын 1-нээс");
   });
 });

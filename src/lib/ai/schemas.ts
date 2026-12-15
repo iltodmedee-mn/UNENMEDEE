@@ -147,13 +147,41 @@ export type DigestResult = z.output<typeof DigestSchema>;
 
 /** Extracts the first JSON object from a model reply (handles ```json fences and chatter). */
 export function parseJsonLoose(text: string): unknown {
-  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const trimmed = (fenced ? fenced[1] : text).trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
   try {
     return JSON.parse(trimmed);
   } catch {
-    const start = trimmed.indexOf("{");
-    const end = trimmed.lastIndexOf("}");
-    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let objStart = -1;
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (inString) {
+        if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === "{") {
+        if (depth === 0) objStart = i;
+        depth++;
+      } else if (ch === "}" && depth > 0) {
+        depth--;
+        if (depth === 0 && objStart >= 0) {
+          try {
+            return JSON.parse(trimmed.slice(objStart, i + 1));
+          } catch {
+            objStart = -1;
+          }
+        }
+      }
+    }
     throw new Error("Model reply contained no JSON object");
   }
 }

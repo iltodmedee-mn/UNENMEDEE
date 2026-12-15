@@ -57,15 +57,19 @@ AIMAG_BY_KEY.set(placeKey("Нийслэл"), "Улаанбаатар");
 AIMAG_BY_KEY.set(placeKey("Говь-Сүмбэр"), "Говьсүмбэр");
 
 /** The genitive stems text uses: "Өмнөговь аймгийн", "Говь-Алтай аймгийн", "Баянзүрх дүүргийн". */
-const AIMAG_IN_TEXT = new RegExp(`(${AIMAGS.map((a) => a.replace("-", "[- ]?")).join("|")}) (аймаг|аймгийн)`, "i");
+const AIMAG_IN_TEXT = new RegExp(`(${AIMAGS.map((a) => (a === "Говьсүмбэр" ? "Говь[- ]?сүмбэр" : a.replace("-", "[- ]?"))).join("|")})\\s+(аймаг|аймгийн)`, "i");
 // A district name that is also a sum, an aimag or a company counts only with "дүүрэг" (Сэлэнгэ and
 // Өвөрхангай have a Баянгол sum, Хөвсгөл a Баянзүрх sum; audit B-7); the others stand alone.
 const UB_IN_TEXT = /(нийслэл|улаанбаатар|чингэлтэй|хан-уул|сонгинохайрхан|налайх|багахангай|(баянзүрх|сүхбаатар|баянгол|багануур)\s+дүүр)/i;
 
 /** The aimag a tender's money goes to, or null (a ministry buying for the whole country). */
 export function aimagOf(t: { governor: string | null; orgName: string | null }): Aimag | null {
-  const g = t.governor ? AIMAG_BY_KEY.get(placeKey(t.governor)) : undefined;
+  const gov = t.governor ?? "";
+  const g = gov ? AIMAG_BY_KEY.get(placeKey(gov)) : undefined;
   if (g) return g;
+  const gm = gov ? AIMAG_IN_TEXT.exec(gov) : null;
+  if (gm) return AIMAG_BY_KEY.get(placeKey(gm[1])) ?? null;
+  if (gov && UB_IN_TEXT.test(gov)) return "Улаанбаатар";
   const org = t.orgName ?? "";
   const m = AIMAG_IN_TEXT.exec(org);
   if (m) return AIMAG_BY_KEY.get(placeKey(m[1])) ?? null;
@@ -84,9 +88,11 @@ export function centreOf(aimag: Aimag): Place {
 /** A sum, town or district of this aimag the text names ("Ханбогд сумын", "Баянзүрх дүүргийн", "Даланзадгад хотын"), or null. */
 export function placeIn(text: string, aimag: Aimag): Place | null {
   const places = BY_AIMAG.get(aimag) ?? [];
-  for (const m of text.matchAll(/([А-ЯӨҮЁа-яөүё-]{3,})\s+(сум|сумын|дүүрэг|дүүргийн|хот|хотын)/g)) {
+  for (const m of text.matchAll(/([А-ЯӨҮЁа-яөүё-]{3,})\s+(сум|сумын|дүүрэг|дүүргийн|хот|хотын)/gu)) {
     const key = placeKey(m[1]);
-    const hit = places.find((p) => placeKey(p.name) === key);
+    const wantKind: Place["kind"] = m[2].startsWith("сум") ? "sum" : m[2].startsWith("дүүр") ? "district" : "centre";
+    const matches = places.filter((p) => placeKey(p.name) === key);
+    const hit = matches.find((p) => p.kind === wantKind) ?? matches[0];
     if (hit) return hit;
   }
   return null;

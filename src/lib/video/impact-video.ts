@@ -102,8 +102,8 @@ export function spokenText(text: string): string {
     const value = Number(v.replace(",", ".")) * SCALE[unit];
     return Number.isFinite(value) && value > 0 && value < 1e15 ? amountWords(value) : all;
   });
-  // "сарын 01-нээс": a leading zero is read aloud as "тэг".
-  t = t.replace(/(^|[^\d.,])0(\d)(?!\d)/g, "$1$2");
+  // "сарын 01-нээс": a leading zero is read aloud as "тэг", but clock times (08:05) stay intact.
+  t = t.replace(/(^|[^\d.,:])0(\d)(?![\d:])/g, "$1$2");
   // A father's initial before a name ("Н.Учрал") is not said: the voice read it as a word ("энэ
   // Учрал", "сайдны Учрал") or another letter (the owner, Dec 2026). The caption keeps it.
   t = t.replace(/(?<![\p{L}\p{N}.])[А-ЯӨҮЁ]\.\s?(?=[А-ЯӨҮЁ][а-яөүё])/gu, "");

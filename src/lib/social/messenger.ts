@@ -79,7 +79,7 @@ export function searchReply(q: string, results: { title: string; slug: string; s
   const more = `${site}/search?q=${encodeURIComponent(q)}`;
   if (results.length === 0) {
     const latin = /^[\sa-z0-9.,!?'"-]+$/i.test(q) ? " Кириллээр бичээд үзээрэй." : "";
-    return `"${q}" гэсэн мэдээ олдсонгүй.${latin}\n"тойм" гэж бичвэл сүүлийн онцлох мэдээг илгээнэ.\n${more}`;
+    return fit(`"${q}" гэсэн мэдээ олдсонгүй.${latin}\n"тойм" гэж бичвэл сүүлийн онцлох мэдээг илгээнэ.\n${more}`);
   }
   const lines = results.slice(0, 3).map((r, i) => `${i + 1}. ${r.title} (${r.sourceName})\n${site}/article/${r.slug}`);
   return fit([`🔎 "${q}":`, "", ...lines, "", `Бүгдийг харах: ${more}`].join("\n"));

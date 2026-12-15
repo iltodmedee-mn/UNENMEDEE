@@ -29,7 +29,7 @@ import { extractArticleSafe } from "@/lib/scraper/extract-safe";
 import { htmlFragmentToText } from "@/lib/scraper/extractor";
 import { API_MAX_BYTES, politeFetch, readJsonLimited, readTextLimited } from "@/lib/scraper/http";
 import { isWordPress, sameSite, wordPressApiBase, wordPressPostId, wordPressPostsUrl } from "@/lib/scraper/links";
-import { decide, EXTRACTION_KEY, extractionBroken, type ExtractionTally, type FetchResult, MIN_FRESH_CHARS, type SourceDiff, type SourceStatus } from "@/lib/scraper/recheck";
+import { decide, EXTRACTION_KEY, extractionBroken, type ExtractionTally, type FetchResult, looksLikeSpaShell, MIN_FRESH_CHARS, type SourceDiff, type SourceStatus } from "@/lib/scraper/recheck";
 import { certValid, nextTlsReport, parseTlsReport, TLS_BROKEN_KEY } from "@/lib/scraper/tls-exempt";
 import { errorDetail, errorLine } from "@/lib/log-safe";
 
@@ -61,9 +61,9 @@ interface Row {
  * The page's text, read the same way the scraper read it the first time. Never throws: the
  * timeout also covers reading the body, and one slow page used to end the whole run (Nov 2026).
  */
-async function fetchText(row: Row): Promise<FetchResult> {
+async function fetchText(row: Row, tlsBrokenHosts: ReadonlySet<string>): Promise<FetchResult> {
   try {
-    return await readPage(row);
+    return await readPage(row, tlsBrokenHosts);
   } catch (err) {
     // Skipped, not counted as changed; but say why, or a dead source reads as "never re-read".
     console.warn(`  ⚠ #${row.id} could not be re-read: ${errorLine(err, 200)}`);
@@ -71,10 +71,10 @@ async function fetchText(row: Row): Promise<FetchResult> {
   }
 }
 
-async function readPage(row: Row): Promise<FetchResult> {
+async function readPage(row: Row, tlsBrokenHosts: ReadonlySet<string>): Promise<FetchResult> {
   let res: Response;
   try {
-    res = await politeFetch(row.url, { timeoutMs: 30_000 });
+    res = await politeFetch(row.url, { timeoutMs: 30_000, tlsBrokenHosts });
   } catch {
     return { kind: "error" }; // timeout, DNS, robots.txt disallow: proves nothing
   }
@@ -95,19 +95,21 @@ async function readPage(row: Row): Promise<FetchResult> {
   // WordPress posts were stored from the REST API's `content.rendered` (crawl.ts handleWpApi):
   // read them the same way. Readability drops paragraphs that are on the page, which made
   // unchanged mod.gov.mn posts read as "changed" by the government (Nov 2026 audit).
-  const wp = isWordPress(html) ? await wordPressText(html, row) : null;
+  const wp = isWordPress(html) ? await wordPressText(html, row, tlsBrokenHosts) : null;
   if (wp !== null) return { kind: "text", text: wp };
-  return { kind: "text", text: (await extractArticleSafe(html, row.url))?.text ?? "" };
+  const extracted = await extractArticleSafe(html, row.url);
+  if (!extracted && looksLikeSpaShell(html)) return { kind: "spa" };
+  return { kind: "text", text: extracted?.text ?? "" };
 }
 
 /** The post's REST content as text, or null (not a post, API closed, or another site's base). */
-async function wordPressText(html: string, row: Row): Promise<string | null> {
+async function wordPressText(html: string, row: Row, tlsBrokenHosts: ReadonlySet<string>): Promise<string | null> {
   const id = wordPressPostId(html);
   if (!id) return null;
   const advertised = wordPressApiBase(html, row.url);
   const base = sameSite(new URL(advertised).hostname, row.domain) ? advertised : `${new URL(row.url).origin}/wp-json/`;
   try {
-    const res = await politeFetch(wordPressPostsUrl(base, `include=${id}&_fields=id,content`), { timeoutMs: 30_000 });
+    const res = await politeFetch(wordPressPostsUrl(base, `include=${id}&_fields=id,content`), { timeoutMs: 30_000, tlsBrokenHosts });
     if (!res.ok) return null;
     const posts = await readJsonLimited(res);
     const rendered = Array.isArray(posts) ? (posts[0] as { content?: { rendered?: unknown } } | undefined)?.content?.rendered : undefined;
@@ -128,6 +130,8 @@ async function main() {
     return;
   }
   const db = getDb();
+  const [tlsInitRow] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, TLS_BROKEN_KEY));
+  const tlsBrokenHosts = new Set(parseTlsReport(tlsInitRow?.value)?.hosts ?? []);
   const rows: Row[] = await db
     .select({
       id: articles.id,
@@ -171,7 +175,7 @@ async function main() {
       let hostErrors = 0;
       for (const [i, row] of q.entries()) {
         if (Date.now() > deadline) return;
-        const result = await fetchText(row);
+        const result = await fetchText(row, tlsBrokenHosts);
         // Rows that fail to fetch keep a null checked_at and stay first in line: a dead host with
         // 100 rows (30 s timeout + 8 s each) held a worker for the whole run, every week. After a
         // few errors in a row the rest of that host waits for the next run.
@@ -196,7 +200,16 @@ async function main() {
         const d = decide({ status: row.status as SourceStatus | null, missingCount: row.missingCount, checkedAt: row.checkedAt }, row.text, result, now);
         counts[d.status ?? "skip"]++;
         if (!d.status) {
-          const why = result.kind === "error" ? "fetch error" : result.kind === "missing" ? "missing once" : result.text.length < MIN_FRESH_CHARS ? "no text extracted" : "too short to judge";
+          const why =
+            result.kind === "error"
+              ? "fetch error"
+              : result.kind === "spa"
+                ? "JS-rendered SPA"
+                : result.kind === "missing"
+                  ? "missing once"
+                  : result.text.length < MIN_FRESH_CHARS
+                    ? "no text extracted"
+                    : "too short to judge";
           skipped[why] = (skipped[why] ?? 0) + 1;
         }
         const isNew = (d.status === "changed" || d.status === "gone") && row.status !== d.status;
@@ -204,7 +217,7 @@ async function main() {
           counts.new++;
           if (samples.length < 10) samples.push(`${d.status} ${row.url}${d.diff ? `\n   ${JSON.stringify(d.diff).slice(0, 400)}` : ""}`);
         }
-        if (dry || result.kind === "error") continue;
+        if (dry || result.kind === "error" || result.kind === "spa") continue;
         await db
           .update(articles)
           .set({

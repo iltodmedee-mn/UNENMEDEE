@@ -120,6 +120,8 @@ export function createBudgetGuard(load: () => Promise<UsageSnapshot>, config: Bu
       extraDay = day;
       extra = {};
       extraUsd = 0;
+      snapshot = null;
+      loadedAt = 0;
     }
   };
   const current = async () => {

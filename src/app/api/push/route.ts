@@ -2,6 +2,10 @@ import { hasDatabase } from "@/db";
 import { ipAllowed, parseSubscribeRequest } from "@/lib/push/core";
 import { storeSubscription } from "@/lib/push/store";
 import { clientIp } from "@/lib/rate-limit";
+import { readTextWithLimit } from "@/lib/read-body";
+import { sameOrigin } from "@/lib/same-origin";
+
+export { sameOrigin };
 
 /**
  * The service worker's way to renew a push subscription (`pushsubscriptionchange` fires with no
@@ -23,8 +27,8 @@ export async function POST(request: Request) {
   if (!hasDatabase()) return Response.json({ ok: false }, { status: 503 });
   if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return Response.json({ ok: false }, { status: 415 });
   if (!sameOrigin(request)) return Response.json({ ok: false }, { status: 403 });
-  const text = await request.text();
-  if (text.length > MAX_BODY) return Response.json({ ok: false }, { status: 413 });
+  const text = await readTextWithLimit(request, MAX_BODY);
+  if (text === null) return Response.json({ ok: false }, { status: 413 });
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -36,19 +40,4 @@ export async function POST(request: Request) {
   if (!ipAllowed(clientIp(request.headers), Date.now())) return Response.json({ ok: false }, { status: 429 });
   const stored = await storeSubscription(req.sub, req.old);
   return Response.json({ ok: stored }, { status: stored ? 200 : 503 });
-}
-
-/** The browser's Origin (or, without one, Sec-Fetch-Site) says the request came from this site. */
-export function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (origin) {
-    try {
-      const host = new URL(origin).host;
-      return [new URL(request.url).host, request.headers.get("host"), request.headers.get("x-forwarded-host")].includes(host);
-    } catch {
-      return false;
-    }
-  }
-  const site = request.headers.get("sec-fetch-site");
-  return site === null || site === "same-origin";
 }

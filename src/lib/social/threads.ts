@@ -74,10 +74,47 @@ export function threadsArticlePost(a: ArticleForPost, site = PRODUCTION_URL): Th
 
 type Fetch = typeof fetch;
 
+const PUBLISH_RETRIES = 3;
+const PUBLISH_BACKOFF_MS = [3_000, 6_000, 10_000];
+const THREADS_NOT_READY_SUBCODE = 4279009;
+
+class ThreadsError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: number,
+    readonly subcode?: number,
+    readonly transient?: boolean,
+  ) {
+    super(message);
+    this.name = "ThreadsError";
+  }
+}
+
+const isThreadsNotReady = (err: unknown): boolean =>
+  err instanceof ThreadsError && err.status < 500 && (err.code === 24 || err.subcode === THREADS_NOT_READY_SUBCODE);
+
+function stepOf(url: string, method = "GET"): string {
+  const path = url.split("?")[0];
+  if (path.endsWith("/threads_publish")) return "publish";
+  if (path.endsWith("/threads")) return method === "POST" ? "create" : "status";
+  if (path.endsWith("/refresh_access_token")) return "refresh";
+  return "status";
+}
+
 async function call(fetchImpl: Fetch, url: string, init?: RequestInit): Promise<Record<string, unknown>> {
   const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(30_000) });
-  const json = (await readJsonBody(res)) as Record<string, unknown> & { error?: { message?: string; code?: number } };
-  if (!res.ok || json.error) throw new Error(`Threads ${res.status}: ${json.error?.message ?? "request failed"} (code ${json.error?.code ?? "?"})`.slice(0, 300));
+  const json = (await readJsonBody(res)) as Record<string, unknown> & {
+    error?: { message?: string; code?: number; error_subcode?: number; is_transient?: boolean; error_user_msg?: string };
+  };
+  if (!res.ok || json.error) {
+    const e = json.error;
+    const code = e?.code;
+    const sub = e?.error_subcode;
+    const extras = [sub !== undefined && `subcode ${sub}`, e?.is_transient && "transient", e?.error_user_msg].filter(Boolean).join(", ");
+    const msg = `Threads ${res.status}: (${stepOf(url, init?.method)}) ${e?.message ?? "request failed"} (code ${code ?? "?"})${extras ? ` [${extras}]` : ""}`.slice(0, 300);
+    throw new ThreadsError(msg, res.status, code, sub, e?.is_transient);
+  }
   return json;
 }
 
@@ -105,19 +142,44 @@ export async function publishThreads(opts: { token: string; post: ThreadsPost; f
   const id = String(created.id ?? "");
   if (!id) throw new Error("Threads returned no container id");
   await waitFinished(f, id, token, checks, wait, sleep);
-  const published = await publishStep(() => call(f, `${THREADS_API}/v1.0/me/threads_publish`, { method: "POST", body: new URLSearchParams({ creation_id: id, access_token: token }) }));
-  return String(published.id ?? id);
+  return publishContainer(f, id, token, sleep);
 }
 
-/** Polls a container until FINISHED; never publishes one that is not ready. */
+/** Polls a container until FINISHED; tolerates container-replication code 24 lags briefly. */
 async function waitFinished(f: Fetch, id: string, token: string, checks: number, wait: number, sleep: (ms: number) => Promise<void>): Promise<void> {
+  // Meta's Threads replica often lags just after POST /me/threads; pause briefly before polling.
+  await sleep(Math.min(2_000, wait));
+  let notReady = 0;
   for (let i = 0; ; i++) {
-    const s = await call(f, `${THREADS_API}/v1.0/${encodeURIComponent(id)}?${new URLSearchParams({ fields: "status,error_message", access_token: token })}`);
+    let s: Record<string, unknown>;
+    try {
+      s = await call(f, `${THREADS_API}/v1.0/${encodeURIComponent(id)}?${new URLSearchParams({ fields: "status,error_message", access_token: token })}`);
+      notReady = 0;
+    } catch (err) {
+      if (isThreadsNotReady(err) && ++notReady <= 3 && i < checks - 1) {
+        await sleep(wait);
+        continue;
+      }
+      throw err;
+    }
     if (s.status === "FINISHED") return;
     if (s.status === "ERROR" || s.status === "EXPIRED") throw new Error(`Threads container ${s.status}: ${String(s.error_message ?? "")}`);
     // The post would fail or go out without its card.
     if (i >= checks - 1) throw new Error(`Threads container not finished after ${i + 1} checks (${String(s.status ?? "?")})`);
     await sleep(wait);
+  }
+}
+
+/** Calls threads_publish with backoff retries on Meta container-replication lags (code 24). */
+async function publishContainer(f: Fetch, id: string, token: string, sleep: (ms: number) => Promise<void>): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const published = await publishStep(() => call(f, `${THREADS_API}/v1.0/me/threads_publish`, { method: "POST", body: new URLSearchParams({ creation_id: id, access_token: token }) }));
+      return String(published.id ?? id);
+    } catch (err) {
+      if (!isThreadsNotReady(err) || attempt >= PUBLISH_RETRIES) throw err;
+      await sleep(PUBLISH_BACKOFF_MS[attempt] ?? 10_000);
+    }
   }
 }
 
@@ -145,6 +207,5 @@ export async function publishThreadsCarousel(opts: { token: string; imageUrls: s
   const id = String(parent.id ?? "");
   if (!id) throw new Error("Threads returned no carousel container id");
   await waitFinished(f, id, token, 10, 3_000, sleep);
-  const published = await publishStep(() => call(f, `${THREADS_API}/v1.0/me/threads_publish`, { method: "POST", body: new URLSearchParams({ creation_id: id, access_token: token }) }));
-  return String(published.id ?? id);
+  return publishContainer(f, id, token, sleep);
 }

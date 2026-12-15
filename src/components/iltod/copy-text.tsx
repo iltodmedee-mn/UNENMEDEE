@@ -1,13 +1,20 @@
 "use client";
 
 import { Check, Copy01 } from "@untitledui/icons";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cx } from "@/utils/cx";
 
 /** Copies `text` (e.g. a bank account) with a short "Хуулагдлаа" confirmation. */
 export function CopyText({ text, label = "Хуулах", className }: { text: string; label?: string; className?: string }) {
   const [done, setDone] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -17,7 +24,8 @@ export function CopyText({ text, label = "Хуулах", className }: { text: st
       return;
     }
     setDone(true);
-    setTimeout(() => setDone(false), 2000);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setDone(false), 2000);
   };
   return (
     <button

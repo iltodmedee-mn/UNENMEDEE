@@ -24,7 +24,7 @@ import { selectPushCandidates } from "@/lib/push/news-selection";
 import { digestPayload, newsPayload, type PushPayload } from "@/lib/push/core";
 import { sendToAll, sendToEndpoint } from "@/lib/push/server";
 import { errorDetail, oneLine } from "@/lib/log-safe";
-import { postable } from "@/lib/story-rules";
+import { displayTitle, postable } from "@/lib/story-rules";
 
 const { values } = parseArgs({
   options: {
@@ -61,7 +61,7 @@ async function digestPayloads(): Promise<{ payloads: PushPayload[]; digestId: nu
 async function sendMentionAlerts(dryRun: boolean) {
   const db = getDb();
   const rows = await db
-    .select({ id: articles.id, slug: articles.slug, title: articles.title, people: sql<string[]>`coalesce(${articles.extractedEntities}->'people', '[]'::jsonb)` })
+    .select({ id: articles.id, slug: articles.slug, title: displayTitle, people: sql<string[]>`coalesce(${articles.extractedEntities}->'people', '[]'::jsonb)` })
     .from(articles)
     // `postable` like the news push: published, AI-summarized and dated (an undated old page found
     // today is not news about the member, audit R-6).
