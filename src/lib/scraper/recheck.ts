@@ -196,10 +196,12 @@ export function decide(prev: CheckState, stored: string, result: FetchResult, no
 }
 
 const SPA_MOUNT = /<(?:div|main)\b[^>]*(?:id=["'](?:__next|app|root|nuxt|__nuxt)["']|ng-version=)|<app-root\b|<script[^>]+(?:\/_next\/static\/|\/assets\/[^"']+\.js|type=["']module["'])/i;
-const TAG_OR_SCRIPT = /<(script|style|noscript|svg)[\s\S]*?<\/\1>|<[^>]+>/gi;
+const NEXT_AUTO_EXPORT = /<script[^>]+id=["']__NEXT_DATA__["'][^>]*>[^<]*"pageProps"\s*:\s*\{\s*\}[^<]*"autoExport"\s*:\s*true/i;
+const TAG_OR_SCRIPT = /<(script|style|noscript|svg|header|nav|footer)[\s\S]*?<\/\1>|<[^>]+>/gi;
 
 /** True when plain HTTP returned an almost-empty client-side SPA shell rather than static article HTML. */
 export function looksLikeSpaShell(html: string): boolean {
+  if (NEXT_AUTO_EXPORT.test(html)) return true;
   if (!SPA_MOUNT.test(html)) return false;
   const visible = html.replace(TAG_OR_SCRIPT, " ").replace(/\s+/g, " ").trim();
   return visible.length < MIN_FRESH_CHARS;

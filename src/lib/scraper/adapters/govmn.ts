@@ -166,14 +166,15 @@ export function isGovMnNotFound(html: string): boolean {
   return /^Мэдээ\s*-\s*Цахим үйлчилгээний нэгдсэн портал$/.test(title) && !rscStream(html).includes('"news":{"id":');
 }
 
-export function govMnListUrl(slug: string, pageSize: number): string {
-  const q = new URLSearchParams({ page: "0", pageSize: String(pageSize), language: "MN", organizationSlug: slug });
+export function govMnListUrl(slug: string | null, pageSize: number): string {
+  const q = new URLSearchParams({ page: "0", pageSize: String(pageSize), language: "MN" });
+  if (slug) q.set("organizationSlug", slug);
   return `${ORIGIN}/api/routes/news?${q}`;
 }
 
-export async function fetchGovMn(slug: string, limit: number): Promise<ScrapedItem[]> {
+export async function fetchGovMn(slug: string | null, limit: number): Promise<ScrapedItem[]> {
   const res = await politeFetch(govMnListUrl(slug, Math.min(Math.max(limit, 1), 20)));
-  if (!res.ok) throw new Error(`gov.mn news list (${slug}) returned HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`gov.mn news list (${slug ?? "all"}) returned HTTP ${res.status}`);
   const list = parseGovMnList(await readJsonLimited(res));
   return list.map((item) => ({
     url: item.url,

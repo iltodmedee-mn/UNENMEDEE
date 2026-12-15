@@ -68,6 +68,17 @@ function deployableHead(): { sha: string; at: Date } | null {
   }
 }
 
+/** Current origin/main commit, or null if unreachable (used to avoid false alarms when a PR merges mid-run). */
+function originMainSha(): string | null {
+  try {
+    const out = execFileSync("git", ["ls-remote", "origin", "refs/heads/main"], { encoding: "utf8", timeout: 10_000 }).trim();
+    const sha = out.split(/\s+/)[0] ?? "";
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const out = process.env.FEED_REPORT ?? "feed-check.md";
   if (!hasDatabase()) {
@@ -92,8 +103,14 @@ async function main() {
     .limit(40);
   const problems = feedProblems(rows, new Date());
   const head = deployableHead();
-  const stuck = deployProblem({ live: await liveCommit(), main: head?.sha ?? null, mainAt: head?.at ?? null, now: new Date() });
-  if (stuck) problems.push(stuck);
+  const live = await liveCommit();
+  const stuck = deployProblem({ live, main: head?.sha ?? null, mainAt: head?.at ?? null, now: new Date() });
+  if (stuck) {
+    // If main moved while this pipeline run was in flight and Vercel already deployed the newer commit,
+    // our checkout is stale rather than the live site (Issue #365).
+    const remote = originMainSha();
+    if (!remote || remote === head?.sha) problems.push(stuck);
+  }
   writeFileSync(out, feedReport(problems, PRODUCTION_URL));
   for (const p of problems) console.log(`::warning::feed-check ${p.rule}: ${p.ids.join(", ")}`);
   console.log(problems.length ? `${problems.length} problem(s) on the home feed.` : `Home feed OK (${rows.length} stories checked).`);

@@ -58,6 +58,8 @@ describe("www.gov.mn portal news (govmn.ts)", () => {
 
   it("asks the portal's own list call, at most 20 a page", () => {
     assert.equal(govMnListUrl("mof", 8), "https://www.gov.mn/api/routes/news?page=0&pageSize=8&language=MN&organizationSlug=mof");
+    assert.equal(govMnListUrl(null, 8), "https://www.gov.mn/api/routes/news?page=0&pageSize=8&language=MN");
+    assert.equal(typeof API_ADAPTERS["gov.mn"], "function");
   });
 
   it("every mapped domain is a seeded source and uses the portal adapter", () => {
@@ -71,11 +73,12 @@ describe("www.gov.mn portal news (govmn.ts)", () => {
 
 describe("API sources run one queue per host (run-scraper.ts)", () => {
   it("puts every portal source in one queue and keeps the others apart, in order", () => {
-    const list = ["mof.gov.mn", "police.gov.mn", "customs.gov.mn", "zasag.mn", "legalinfo.mn", "vet.gov.mn"].map((domain) => ({ domain }));
+    const list = ["gov.mn", "mof.gov.mn", "police.gov.mn", "customs.gov.mn", "zasag.mn", "legalinfo.mn", "vet.gov.mn"].map((domain) => ({ domain }));
     assert.deepEqual(
       groupByApiHost(list).map((g) => g.map((s) => s.domain)),
-      [["mof.gov.mn", "customs.gov.mn", "vet.gov.mn"], ["police.gov.mn"], ["zasag.mn"], ["legalinfo.mn"]],
+      [["gov.mn", "mof.gov.mn", "customs.gov.mn", "vet.gov.mn"], ["police.gov.mn"], ["zasag.mn"], ["legalinfo.mn"]],
     );
+    assert.equal(apiHost("gov.mn"), "www.gov.mn");
     assert.equal(apiHost("zasag.mn"), "mongolia.gov.mn");
     assert.equal(apiHost("parliament.mn"), "parliament.mn");
   });
