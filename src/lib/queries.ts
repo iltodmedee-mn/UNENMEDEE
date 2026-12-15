@@ -319,8 +319,8 @@ async function feedClock(): Promise<string> {
  */
 export async function getTopicNeighbours(filter: FeedFilter, excludeId: number, clusterId: number | null, limit = 5, settled = false): Promise<ArticleListItem[]> {
   "use cache";
-  // On an old story's page a day-old "latest in this topic" list is fine (see SETTLED_AFTER_DAYS).
-  if (settled) cacheLife("days");
+  // On an old story's page a week-old "latest in this topic" list avoids daily HTML diffs and ISR writes across 2,600+ settled articles.
+  if (settled) cacheLife("weeks");
   else cacheLife("hours");
   cacheTag("articles");
   return safe("getTopicNeighbours", [], async () => {
@@ -349,7 +349,7 @@ export async function getTopicNeighbours(filter: FeedFilter, excludeId: number, 
  */
 export async function getPlaceFeed(domains: string[], limit = 40): Promise<ArticleListItem[]> {
   "use cache";
-  cacheLife("news");
+  cacheLife("slow");
   cacheTag("articles", "feed");
   if (domains.length === 0) return [];
   return safe("getPlaceFeed", [], async () => {
@@ -380,10 +380,10 @@ const UB_DAY = sql<string>`to_char((${articles.publishedAt} at time zone 'UTC') 
  */
 export async function getDayArchive(date: string): Promise<DayArchive> {
   "use cache";
-  // A day two or more days back only changes when an older story is found late: a day's cache is enough.
-  if (date < ubDateKey(Date.now() - 2 * 86_400_000)) cacheLife("days");
+  // A day two or more days back rarely changes: weekly cache avoids daily ISR writes across 100+ archive days.
+  if (date < ubDateKey(Date.now() - 2 * 86_400_000)) cacheLife("weeks");
   else cacheLife("hours");
-  cacheTag("articles"); // not "feed": settled days are cached for days, a purge every run re-rendered them all
+  cacheTag("articles"); // not "feed": settled days are cached for weeks, a purge every run re-rendered them all
   return safe("getDayArchive", { stories: [], prev: null, next: null }, async () => {
     const db = getDb();
     const [start, end] = ubDayBounds(date).map((t) => new Date(t));
@@ -413,13 +413,21 @@ export interface ArchiveDay {
   lastModified: Date;
 }
 
-/** Days of the last `days` with published stories, newest first (/archive, sitemap). */
+/** Days of the last `days` with published stories, newest first (/archive). */
 export async function getArchiveDays(days = 60): Promise<ArchiveDay[]> {
   "use cache";
-  // The list pages no longer read this (their snapshot carries the days, audit 15): /archive and the sitemap do.
+  // The list pages no longer read this (their snapshot carries the days, audit 15): /archive does.
   cacheLife("news");
   cacheTag("articles", "feed");
   return safe("getArchiveDays", [], () => loadArchiveDays(days));
+}
+
+/** Daily-cached archive days for sitemap.xml so the 680 KB sitemap does not rebuild every 3 hours. */
+export async function getSitemapArchiveDays(days = 180): Promise<ArchiveDay[]> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("articles");
+  return safe("getSitemapArchiveDays", [], () => loadArchiveDays(days));
 }
 
 /** `getArchiveDays` without the cache: the snapshot writer stores the days with each list. */
@@ -451,7 +459,7 @@ export interface SourceHub {
 /** One source's page (/source/<domain>): the source and its newest published stories. */
 export async function getSourceHub(domain: string, limit = 40): Promise<{ source: SourceHub; stories: ArticleListItem[] } | null> {
   "use cache";
-  cacheLife("slow");
+  cacheLife("hub");
   cacheTag("articles"); // not "feed": ~130 hubs re-rendered on every run (Vercel Hobby limit, Nov 8 2026)
   const seed = SOURCE_SEEDS.find((s) => s.domain === domain);
   const fallback = seed ? { source: { name: seed.name, domain: seed.domain, category: seed.category, isActive: true }, stories: [] } : null;
@@ -473,7 +481,7 @@ export async function getSourceHub(domain: string, limit = 40): Promise<{ source
 /** Sources with at least one published story, for the sitemap and prerendering. */
 export async function getSourceHubDomains(): Promise<{ domain: string; lastModified: Date }[]> {
   "use cache";
-  cacheLife("slow");
+  cacheLife("days");
   cacheTag("articles");
   return safe("getSourceHubDomains", [], () =>
     getDb()
@@ -568,7 +576,7 @@ export async function getCluster(id: number) {
   });
   // Members join within 7 days of each other: once the newest is settled, the cluster is too.
   const newest = data?.articles.reduce<Date | null>((m, a) => (a.publishedAt && (!m || a.publishedAt > m) ? a.publishedAt : m), null);
-  if (isSettled(newest, new Date())) cacheLife("days");
+  if (isSettled(newest, new Date())) cacheLife("weeks");
   else cacheLife("hours");
   return data;
 }
@@ -715,19 +723,19 @@ export async function getArticleBySlug(slug: string): Promise<ArticleDetail | nu
       settled: isSettled(item.publishedAt ?? r.createdAt, now),
     };
   });
-  if (article?.settled) cacheLife("days");
+  if (article?.settled) cacheLife("weeks");
   else cacheLife("hours");
   return article;
 }
 
 /**
- * What a story's share image (article/[slug]/opengraph-image.tsx) draws. Cached for days on its
+ * What a story's share image (article/[slug]/opengraph-image.tsx) draws. Cached for weeks on its
  * own: the PNG is the most expensive render on the site and used to follow the page's hourly life.
  * An edit purges it with the page (`article-<slug>`).
  */
 export async function getArticleCard(slug: string) {
   "use cache";
-  cacheLife("days");
+  cacheLife("weeks");
   cacheTag("articles", `article-${slug}`);
   return safe("getArticleCard", null, async () => {
     const [r] = await getDb()
@@ -766,7 +774,7 @@ export async function getArticleCard(slug: string) {
  */
 export async function getPoliticianCard(id: number) {
   "use cache";
-  cacheLife("days");
+  cacheLife("weeks");
   cacheTag("officials", `politician-${id}`);
   return safe("getPoliticianCard", null, async () => {
     const db = getDb();
@@ -806,8 +814,8 @@ export interface SitemapArticle {
  */
 export async function getSitemapSlugs(limit = 45_000): Promise<{ slug: string; lastModified: Date }[]> {
   "use cache";
-  // Up to 45 000 rows: read every 6 h, not every hour (audit P-5).
-  cacheLife("slow");
+  // Up to 45 000 rows: read daily (new stories already enter news-sitemap.xml every 3 h).
+  cacheLife("days");
   cacheTag("articles");
   return safe("getSitemapSlugs", [], () =>
     getDb()
@@ -1297,10 +1305,8 @@ async function loadHiddenYears(): Promise<HiddenYears> {
 /** Active members with their latest declared income and assets (from ХАСХОМ). */
 export async function getPoliticians(): Promise<PoliticianSummary[]> {
   "use cache";
-  // Declarations change yearly and the roster weekly, like getPolitician. "hours" re-read every
-  // member and ~470 filings (~70 KB) each hour /officials and each of the 21 place pages were
-  // visited: ~600 reads, ~40 MB of egress in 16 h (Nov 10 2026).
-  cacheLife("days");
+  // Declarations change yearly and the roster weekly (officials:sync purges "officials").
+  cacheLife("weeks");
   cacheTag("officials");
   return safe("getPoliticians", [], async () => {
     const db = getDb();
@@ -1356,7 +1362,7 @@ export async function getPoliticians(): Promise<PoliticianSummary[]> {
  */
 export async function getPoliticianConstituencies(): Promise<{ id: number; shortName: string; party: string | null; constituency: string | null }[]> {
   "use cache";
-  cacheLife("days");
+  cacheLife("weeks");
   cacheTag("officials");
   return safe("getPoliticianConstituencies", [], () =>
     getDb()
@@ -1369,8 +1375,8 @@ export async function getPoliticianConstituencies(): Promise<{ id: number; short
 
 export async function getPoliticianIds(): Promise<number[]> {
   "use cache";
-  // The roster changes weekly (officials:sync); used by the sitemap only.
-  cacheLife("days");
+  // The roster changes weekly (officials:sync purges "officials"); used by the sitemap only.
+  cacheLife("weeks");
   cacheTag("officials");
   return safe("getPoliticianIds", [], async () => {
     const rows = await getDb().select({ id: politicians.id }).from(politicians).where(eq(politicians.isActive, true));
@@ -1392,8 +1398,8 @@ export async function getPoliticianNames(names: string[]): Promise<{ id: number;
 
 async function politicianNamesFor(wanted: string[]): Promise<{ id: number; shortName: string; isActive: boolean }[]> {
   "use cache";
-  // The roster changes weekly (officials:sync): a day is enough.
-  cacheLife("days");
+  // The roster changes weekly (officials:sync purges "officials"): keeps settled articles from dropping to daily TTL.
+  cacheLife("weeks");
   cacheTag("officials");
   return safe("getPoliticianNames", [], () =>
     getDb().select({ id: politicians.id, shortName: politicians.shortName, isActive: politicians.isActive }).from(politicians).where(inArray(politicians.shortName, wanted)),
@@ -1417,9 +1423,8 @@ export interface PoliticianDetail {
 
 export async function getPolitician(id: number): Promise<PoliticianDetail | null> {
   "use cache";
-  // Declarations change once a year and the roster sync is daily: "hours" re-read every member's
-  // page each hour a crawler came by (38 859 reads in 19 days, Nov 2026).
-  cacheLife("days");
+  // Declarations change yearly and the roster syncs weekly (purging "officials"); admin edits purge `politician-<id>`.
+  cacheLife("weeks");
   cacheTag("officials", `politician-${id}`);
   return safe("getPolitician", null, async () => {
     const db = getDb();
@@ -1472,7 +1477,8 @@ export async function getIndicator<T>(key: string): Promise<{ data: T; asOf: str
  */
 export async function getOfficialCompanies(keys: string[]): Promise<OfficialCompaniesSnapshot | null> {
   "use cache";
-  cacheLife("days");
+  // Purged on demand by officials:companies (`indicator-officials_companies`).
+  cacheLife("weeks");
   cacheTag("indicators", "indicator-officials_companies");
   return safe("getOfficialCompanies", null, async () => {
     const wanted = JSON.stringify([...new Set(keys)].sort());
@@ -1492,7 +1498,9 @@ export async function getOfficialCompanies(keys: string[]): Promise<OfficialComp
 /** "Дэмжих" bank account (app_settings "donation", edited in /admin). */
 export async function getDonation(): Promise<Donation> {
   "use cache";
-  cacheLife("days");
+  // Rendered in RootLayout on every page: weekly cache prevents capping settled articles/MPs to 1 day.
+  // Admin edits immediately call updateTag("donation").
+  cacheLife("weeks");
   cacheTag("donation"); // its own tag: "settings" also held /about, and the layout shows this on every page (audit P-6)
   return safe("getDonation", DEFAULT_DONATION, async () => {
     const [row] = await getDb().select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, DONATION_KEY)).limit(1);
@@ -1654,9 +1662,8 @@ export type AttendanceHighlight = Extract<DatasetHighlight, { kind: "attendance"
 /** Parliament attendance from opendata.mn (one dataset, every member's counts). */
 export async function getAttendance(): Promise<{ highlight: AttendanceHighlight; pageUrl: string } | null> {
   "use cache";
-  // Synced daily (data:sync); "hours" kept all ~126 member pages re-rendering hourly while every
-  // other read on them is "days" (Nov 2026 audit P-2).
-  cacheLife("days");
+  // Parliamentary session attendance changes slowly; weekly cache keeps all ~126 member pages on "weeks".
+  cacheLife("weeks");
   cacheTag("open-data");
   return safe("getAttendance", null, async () => {
     const [row] = await getDb()
@@ -1980,7 +1987,8 @@ export interface CompanyTenders {
  */
 export async function getCompanyTenders(): Promise<Record<string, CompanyTenders>> {
   "use cache";
-  cacheLife("days");
+  // Purged on demand by tenders:sync and officials:companies; weekly cache keeps MP pages on "weeks".
+  cacheLife("weeks");
   cacheTag("tenders");
   cacheTag("officials");
   // The tag tenders:sync purges after a rebuild: it named this tag before any cache carried it, so

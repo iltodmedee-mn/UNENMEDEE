@@ -24,7 +24,7 @@ test("an old or a future-dated nonce is refused", () => {
 test("only known tags are purged; the default is the list pages, not every article", () => {
   assert.deepEqual(allowedTags(undefined), RUN_TAGS);
   assert.ok(!RUN_TAGS.includes("articles"));
-  assert.deepEqual(allowedTags(["feed", "officials", "articles", "feed"]), ["feed", "articles"]);
+  assert.deepEqual(allowedTags(["feed", "unknown-tag", "officials", "articles", "feed"]), ["feed", "officials", "articles"]);
   assert.deepEqual(allowedTags(["indicator-money_map", "indicator-x;drop", "indicators"]), ["indicator-money_map"]);
 });
 

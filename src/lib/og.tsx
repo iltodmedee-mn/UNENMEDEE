@@ -128,6 +128,11 @@ export async function ogImage({
     ),
     {
       ...OG_SIZE,
+      headers: {
+        // Dynamic opengraph-image routes default to `max-age=0, must-revalidate` (x-vercel-cache: MISS
+        // on every hit), re-running Satori + Fluid Compute on every crawler/preview fetch.
+        "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+      },
       fonts: [
         { name: FONT_FAMILY, data, weight: 700 as const, style: "normal" as const },
         { name: DISPLAY_FAMILY, data: display, weight: 700 as const, style: "normal" as const },
@@ -176,7 +181,10 @@ export async function storyImage({ eyebrow, title, footer }: { eyebrow: string; 
 const CONDENSED_FAMILY = "Oswald";
 let condensedFont: Promise<Buffer> | undefined;
 function loadCondensedFont() {
-  condensedFont ??= readFile(join(process.cwd(), "src/assets/fonts/oswald-700.woff"));
+  condensedFont ??= readFile(join(process.cwd(), "src/assets/fonts/oswald-700.woff")).catch((e) => {
+    condensedFont = undefined;
+    throw e;
+  });
   return condensedFont;
 }
 
