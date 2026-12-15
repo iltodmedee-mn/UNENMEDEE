@@ -6,8 +6,10 @@
 
 /** Employee social insurance (НДШ), share of gross pay. Source: PwC Worldwide Tax Summaries. */
 export const SI_RATE = 0.115;
-/** The day the rates above were last written against their source; the watchdog asks for a re-check yearly. */
-export const RATES_CHECKED = "2026-11-07";
+/** The day the rates above were last written against their source; the watchdog asks for a re-check yearly.
+ * Re-checked 2026-12-09: Gov. resolutions 459 & 460 (2026-11-25, effective 2027-01-01) change only
+ * employer disability exemptions and employer ҮОМШӨ rates; employee 11.5% НДШ and ХХОАТ are unchanged. */
+export const RATES_CHECKED = "2026-12-09";
 
 /**
  * The monthly minimum wage (хөдөлмөрийн хөлсний доод хэмжээ), set by the National Tripartite

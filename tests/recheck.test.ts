@@ -139,6 +139,7 @@ describe("source recheck: related-news sidebar", () => {
   it("distinguishes empty JS SPA shells from broken static HTML layouts", async () => {
     const { looksLikeSpaShell } = await import("@/lib/scraper/recheck");
     assert.equal(looksLikeSpaShell('<!doctype html><html><body><div id="__next"></div><script src="/_next/static/app.js"></script></body></html>'), true);
+    assert.equal(looksLikeSpaShell('<!doctype html><html><body><header>' + "Цэс ".repeat(100) + '</header><div id="__next"></div><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}},"autoExport":true}</script></body></html>'), true);
     assert.equal(looksLikeSpaShell('<!doctype html><html><body><app-root></app-root><script type="module" src="/main.js"></script></body></html>'), true);
     assert.equal(looksLikeSpaShell("<!doctype html><html><body><header>Яам</header><main><p>Түр алдаа гарлаа</p></main></body></html>"), false);
   });

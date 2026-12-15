@@ -42,8 +42,8 @@ const { values } = parseArgs({
   },
 });
 const dry = values["dry-run"];
-// nhrcm.gov.mn: stories are hash routes of an Angular app, the page HTML never holds the text.
-const SKIP_DOMAINS = ["opendata.gov.mn", "parliament.mn", "zasag.mn", "nhrcm.gov.mn"];
+// nhrcm.gov.mn (Angular hash routes) & masm.gov.mn (ASP.NET JS-loaded body): plain HTTP never holds the text.
+const SKIP_DOMAINS = ["opendata.gov.mn", "parliament.mn", "zasag.mn", "nhrcm.gov.mn", "masm.gov.mn"];
 const HOSTS_IN_PARALLEL = 8;
 const deadline = Date.now() + Number(values.budget) * 60_000;
 

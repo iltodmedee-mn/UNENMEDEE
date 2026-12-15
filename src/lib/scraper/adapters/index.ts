@@ -19,6 +19,8 @@ export const API_ADAPTERS: Record<string, (limit: number) => Promise<ScrapedItem
   "legalinfo.mn": fetchLegalinfo,
   "police.gov.mn": fetchPolice,
   "nhrcm.gov.mn": fetchNhrcm,
+  // The gov.mn portal itself (exact API/RSC dates, avoids undated Playwright scrapes).
+  "gov.mn": (limit: number) => fetchGovMn(null, limit),
   // Bodies whose own site fails but which post on the www.gov.mn portal (govmn.ts).
   ...Object.fromEntries(Object.entries(GOVMN_ORGS).map(([domain, slug]) => [domain, (limit: number) => fetchGovMn(slug, limit)])),
 };
@@ -30,7 +32,7 @@ export const API_ADAPTERS: Record<string, (limit: number) => Promise<ScrapedItem
  * the API share before police.gov.mn, parliament.mn or legalinfo.mn are reached.
  */
 export function apiHost(domain: string): string {
-  if (GOVMN_ORGS[domain]) return "www.gov.mn";
+  if (domain === "gov.mn" || GOVMN_ORGS[domain]) return "www.gov.mn";
   if (domain === "zasag.mn") return "mongolia.gov.mn";
   return domain;
 }
