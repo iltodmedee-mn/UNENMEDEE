@@ -35,7 +35,10 @@ function safeMessage(message: string): string {
  * `access_token=` in a GET, and a fetch error can echo the URL (audit S-10).
  */
 export function redactTokens(text: string): string {
-  return text.replace(/(access_token|refresh_token|client_secret|fb_exchange_token)=[^&\s"'<>]+/gi, "$1=REDACTED");
+  return text
+    .replace(/(access_token|refresh_token|client_secret|fb_exchange_token|appsecret_proof|bot_token|verify_token|hub\.verify_token)=[^&\s"'<>]+/gi, "$1=REDACTED")
+    .replace(/("(?:access_token|refresh_token|client_secret|fb_exchange_token|appsecret_proof|bot_token|verify_token)"\s*:\s*)"[^"]*"/gi, '$1"REDACTED"')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/g, "Bearer REDACTED");
 }
 
 /** The error chain as "name [code]: message ← cause …", one level per entry (newest first). */

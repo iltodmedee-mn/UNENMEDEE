@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
+import { errorLine } from "@/lib/log-safe";
+
 /**
  * Single-editor admin auth (CLAUDE.md: "simple cookie checking ADMIN_SECRET_PASSWORD").
  * The cookie is "<issuedAt>.<HMAC-SHA256(secret, label|issuedAt)>": it proves knowledge of the
@@ -74,7 +76,7 @@ export async function isAdmin(): Promise<boolean> {
     return isValidToken(token, Date.now(), await sessionFloor());
   } catch (err) {
     // Unknown whether the session was signed out: refuse rather than guess.
-    console.error("[admin] session check failed:", err instanceof Error ? err.message : err);
+    console.error("[admin] session check failed:", errorLine(err));
     return false;
   }
 }

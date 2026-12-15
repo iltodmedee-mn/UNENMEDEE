@@ -23,7 +23,7 @@ export interface AuditReport {
 
 export function parseAuditList(html: string, opinion: Opinion): { total: number | null; reports: AuditReport[] } {
   const $ = cheerio.load(html);
-  const total = Number($("p:contains('илэрц')").first().find("b").first().text().replace(/,/g, ""));
+  const total = Number($("p:contains('илэрц')").first().find("b").first().text().replace(/[,\s\u00a0]/g, ""));
   const reports: AuditReport[] = [];
   $("table#example tbody tr").each((_, tr) => {
     const cells = $(tr).children("td");

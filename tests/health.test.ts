@@ -211,7 +211,7 @@ describe("data integrity and phone layout rules", () => {
       {
         integrity: {
           ...clean,
-          siteErrors: [{ route: "GET /tax", message: "TypeError: bad", count: 4 }],
+          siteErrors: [{ route: "GET /tax @all `x`", message: "TypeError: bad", count: 4 }],
           fallbackDispatchStatus: 403,
           unreadableSources: ["mof.gov.mn (5/5)"],
           tlsNewlyBroken: ["new.gov.mn"],
@@ -222,7 +222,7 @@ describe("data integrity and phone layout rules", () => {
     );
     assert.equal(out.length, 4);
     assert.ok(out.some((l) => /TLS сертификат.*new\.gov\.mn/.test(l)));
-    assert.ok(out.some((l) => /GET \/tax \(нийт 4×\): TypeError: bad/.test(l)));
+    assert.ok(out.some((l) => /GET \/tax ＠all 'x' \(нийт 4×\): TypeError: bad/.test(l)));
     assert.ok(out.some((l) => /403.*PIPELINE-FALLBACK/.test(l)));
     assert.ok(out.some((l) => /mof\.gov\.mn \(5\/5\)/.test(l)));
     const ok = evaluateHealth({ integrity: { ...clean, siteErrors: [], fallbackDispatchStatus: 204, unreadableSources: [] } }, CONFIG, NOW);

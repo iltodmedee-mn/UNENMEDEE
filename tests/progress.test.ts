@@ -194,4 +194,15 @@ describe("importHistory (readers who were here before progress existed)", () => 
     const out = importHistory(p, { readIds: [1], digestStreak: { d: "2026-11-08", n: 4 }, now: MON }).progress;
     assert.deepEqual([out.streak, out.reads, out.imported], [5, 1, 0]);
   });
+
+  it("drops impossible calendar dates, __proto__ keys, and handles clock skew without crashing", () => {
+    const bad = parseProgress('{"v":1,"xp":10,"day":"2026-02-31","lastDay":"2026-99-99","topics":{"__proto__":99,"health":2}}');
+    assert.deepEqual([bad.day, bad.lastDay, bad.topics], ["", null, { health: 2 }]);
+    assert.equal(Object.hasOwn(bad.topics, "__proto__"), false);
+    const skewed = read({ ...emptyProgress(), streak: 4, bestStreak: 4, lastDay: "2026-11-10" }, 1, MON).progress;
+    assert.deepEqual([skewed.streak, skewed.lastDay, liveStreak(skewed, MON)], [4, "2026-11-10", 4]);
+    const farFuture = { ...emptyProgress(), streak: 5, lastDay: "2099-01-01" };
+    assert.equal(liveStreak(farFuture, MON), 0);
+    assert.equal(streakWindow(farFuture, MON)[2].mark, "today-open");
+  });
 });

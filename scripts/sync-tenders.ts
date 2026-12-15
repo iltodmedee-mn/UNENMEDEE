@@ -86,7 +86,7 @@ async function main() {
 /** One row: a digest of every column the matches and the map read, so "nothing changed" is exact. */
 async function tenderFingerprint(db: ReturnType<typeof getDb>): Promise<string> {
   const r = await db.execute(
-    sql`select count(*)::text || ':' || coalesce(md5(string_agg(concat_ws('|', key, awarded, winner, contract_mnt, org_name, governor, title, result_date, unit_suspect), ',' order by key)), '') as f from tenders`,
+    sql`select count(*)::text || ':' || coalesce(md5(string_agg(concat_ws('|', key, awarded, winner, budget_mnt, contract_mnt, method, org_name, governor, title, result_date, unit_suspect), ',' order by key)), '') as f from tenders`,
   );
   return String((r.rows as { f: string }[])[0]?.f ?? "");
 }

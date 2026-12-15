@@ -14,8 +14,10 @@ import { SNAPSHOT_TAG } from "@/lib/snapshots";
  * so only a repair of stored rows asks for it.
  */
 export const NONCE_KEY = "revalidate_nonce";
+/** Per-nonce key inside app_settings (<= 64 chars) so overlapping workflows do not clobber each other's purge. */
+export const nonceKey = (nonce: string) => `${NONCE_KEY}:${nonce.slice(0, 32)}`;
 export const NONCE_TTL_MS = 5 * 60_000;
-export const PURGE_TAGS = ["feed", "digests", "clusters", "cluster-pages", "articles", "tenders"] as const;
+export const PURGE_TAGS = ["feed", "digests", "clusters", "cluster-pages", "articles", "tenders", "documents"] as const;
 export type PurgeTag = (typeof PURGE_TAGS)[number];
 export const RUN_TAGS: PurgeTag[] = ["feed", "digests", "clusters", "cluster-pages"];
 

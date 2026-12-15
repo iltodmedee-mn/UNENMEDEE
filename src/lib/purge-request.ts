@@ -1,8 +1,9 @@
+import { and, like, lt } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 
 import { getDb } from "@/db";
 import { appSettings } from "@/db/schema";
-import { NONCE_KEY, nonceValue } from "@/lib/cache-purge";
+import { NONCE_KEY, NONCE_TTL_MS, nonceKey, nonceValue } from "@/lib/cache-purge";
 import { PRODUCTION_URL } from "@/lib/site";
 
 /**
@@ -12,12 +13,19 @@ import { PRODUCTION_URL } from "@/lib/site";
  */
 export async function requestPurge(tags: string[]): Promise<boolean> {
   if (tags.length === 0) return true;
+  const db = getDb();
+  const now = new Date();
   const nonce = randomBytes(32).toString("hex");
-  const value = nonceValue(nonce, new Date());
-  await getDb()
+  const key = nonceKey(nonce);
+  const value = nonceValue(nonce, now);
+  await db
+    .delete(appSettings)
+    .where(and(like(appSettings.key, `${NONCE_KEY}:%`), lt(appSettings.updatedAt, new Date(now.getTime() - NONCE_TTL_MS))))
+    .catch(() => {});
+  await db
     .insert(appSettings)
-    .values({ key: NONCE_KEY, value, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+    .values({ key, value, updatedAt: now })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: now } });
   const res = await fetch(`${PRODUCTION_URL}/api/revalidate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

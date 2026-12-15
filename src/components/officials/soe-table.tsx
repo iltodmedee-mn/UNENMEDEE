@@ -35,7 +35,7 @@ export const MAX_PLAUSIBLE_MONTHLY_WAGE = 50_000_000;
  * filings are self-reported and a typed staff count of 1 would otherwise top the ranking.
  */
 export function avgMonthlyWage(r: Pick<SoeRow, "wageFund" | "staff">): number | null {
-  if (!r.wageFund || !r.staff || r.staff < MIN_STAFF_FOR_AVG) return null;
+  if (!r.wageFund || r.wageFund <= 0 || !r.staff || r.staff < MIN_STAFF_FOR_AVG) return null;
   const avg = r.wageFund / r.staff / 12;
   return avg > MAX_PLAUSIBLE_MONTHLY_WAGE ? null : avg;
 }

@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 
+import { isFutureDate } from "../dates";
 import { cleanTitle, htmlFragmentToText, MIN_ARTICLE_CHARS, plainTitle } from "../extractor";
 import { API_MAX_BYTES, politeFetch, readTextLimited } from "../http";
 import type { ScrapedItem } from "../types";
@@ -21,7 +22,19 @@ export interface PoliceListItem {
   day: Date | null;
 }
 
-const ubTime = (date: string, time = "00:00:00") => new Date(`${date}T${time}+08:00`);
+function validDay(isoDay: string): Date | null {
+  const dt = new Date(`${isoDay}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== isoDay) return null;
+  return isFutureDate(dt) ? null : dt;
+}
+
+function ubTime(date: string, time = "00:00:00"): Date | null {
+  const dt = new Date(`${date}T${time}+08:00`);
+  if (Number.isNaN(dt.getTime())) return null;
+  const ub = new Date(dt.getTime() + 8 * 3_600_000);
+  if (ub.toISOString().slice(0, 10) !== date) return null;
+  return isFutureDate(dt) ? null : dt;
+}
 
 export function parsePoliceList(html: string): PoliceListItem[] {
   const $ = cheerio.load(html);
@@ -36,7 +49,7 @@ export function parsePoliceList(html: string): PoliceListItem[] {
     seen.add(url);
     const d = ($(el).find("img").attr("src") ?? "").match(/\/image\/(\d{4})\/(\d{2})\/(\d{2})\//);
     // A day only: the day-level marker (UTC midnight of that day, dates.ts isDayLevel; audit B-9).
-    items.push({ url, title, day: d ? new Date(`${d[1]}-${d[2]}-${d[3]}T00:00:00Z`) : null });
+    items.push({ url, title, day: d ? validDay(`${d[1]}-${d[2]}-${d[3]}`) : null });
   });
   return items;
 }

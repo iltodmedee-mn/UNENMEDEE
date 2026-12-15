@@ -63,12 +63,19 @@ export function optionValue(i: Interaction, name: string): string {
 }
 
 const norm = (s: string) => s.toLocaleLowerCase("mn").replace(/[\s-]+/g, "");
+const stripPlaceType = (s: string) => s.replace(/(аймаг|дүүрэг|хот)$/u, "");
 
-/** A place by slug ("khovd", "khan-uul") or Mongolian name ("Ховд", "хан-уул"). */
+/** A place by slug ("khovd", "khan-uul") or Mongolian name ("Ховд", "Ховд аймаг", "Сүхбаатар аймаг"). */
 export function findPlaceByName(input: string): Place | undefined {
   const q = norm(input);
   if (!q) return undefined;
-  return PLACES.find((p) => norm(p.slug) === q || norm(p.name) === q) ?? PLACES.find((p) => norm(p.name).startsWith(q) || norm(p.slug).startsWith(q));
+  const wantKind = /аймаг$/u.test(q) ? "aimag" : /дүүрэг$/u.test(q) ? "district" : /хот$/u.test(q) ? "capital" : null;
+  const base = stripPlaceType(q);
+  const pool = wantKind ? PLACES.filter((p) => p.kind === wantKind) : PLACES;
+  return (
+    pool.find((p) => norm(p.slug) === q || norm(p.name) === q || (base.length > 0 && norm(p.name) === base)) ??
+    pool.find((p) => norm(p.name).startsWith(q) || norm(p.slug).startsWith(q) || (base.length > 0 && norm(p.name).startsWith(base)))
+  );
 }
 
 /** Autocomplete for /aimag: up to 25 places whose name or slug starts with (or contains) what was typed. */
@@ -90,9 +97,14 @@ export function toimReply(d: { title: string; items: { headline: string; slug: s
   return fit([`🗞 **${d.title.replace(/\*/g, "")}**`, ...lines, "", `👉 Бүтэн тойм: <${site}/digest>`].join("\n"));
 }
 
-/** The typed query as plain text: a masked link or formatting in it must not become the bot's own. */
+/** The typed query as plain text: a masked link, formatting or bare URL in it must not become clickable under the bot's name. */
 export function plainQuery(q: string): string {
-  return q.replace(/[\\`*_~|[\]()<>@#]/g, "").replace(/\s+/g, " ").trim().slice(0, 100);
+  return q
+    .replace(/\bhttps?:\/\//gi, "")
+    .replace(/[\\`*_~|[\]()<>@#:\/]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 100);
 }
 
 export function haihReply(q: string, results: { title: string; slug: string; sourceName: string }[], site = PRODUCTION_URL): string {
@@ -108,7 +120,7 @@ export function haihReply(q: string, results: { title: string; slug: string; sou
 }
 
 export function aimagReply(place: Place | undefined, typed: string, stories: { title: string; slug: string }[], site = PRODUCTION_URL): string {
-  // The typed text is echoed: as plain text (no masked links, no markdown), clipped (audit S-9).
+  // The typed text is echoed: as plain text (no masked links, no markdown, no clickable URLs), clipped (audit S-9).
   if (!place) return fit(`"${plainQuery(typed).slice(0, 100)}" гэсэн аймаг, дүүрэг олдсонгүй. Жишээ: \`/aimag ner: Ховд\``);
   const page = `${site}/place/${place.slug}`;
   if (stories.length === 0) return `📍 **${place.name}**: сүүлийн үед шинэ мэдээ алга 😴\n<${page}>`;
@@ -116,8 +128,11 @@ export function aimagReply(place: Place | undefined, typed: string, stories: { t
   return fit([`📍 **${place.name}**-ийн сүүлийн мэдээ`, ...lines, "", `👉 Бүгд: <${page}>`].join("\n"));
 }
 
-/** The reply body: no mention is ever resolved. */
-export const replyBody = (content: string) => ({ content, allowed_mentions: { parse: [] as string[] } });
+/** Discord message flag SUPPRESS_EMBEDS (1 << 2): prevents link preview cards under the bot's identity. */
+const SUPPRESS_EMBEDS = 4;
+
+/** The reply body: no mention is ever resolved and no external embed is unfurled. */
+export const replyBody = (content: string) => ({ content, flags: SUPPRESS_EMBEDS, allowed_mentions: { parse: [] as string[] } });
 
 /** Replaces the "thinking…" message with the answer (the interaction token is valid for 15 minutes). */
 export async function editOriginal(i: Interaction, content: string, fetchImpl: typeof fetch = fetch): Promise<void> {

@@ -62,7 +62,12 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  let target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
+  let target;
+  try {
+    target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
+  } catch {
+    target = new URL("/", self.location.origin);
+  }
   // Only our own pages open from a notification.
   if (target.origin !== self.location.origin) target = new URL("/", self.location.origin);
   target = target.href;

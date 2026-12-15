@@ -1,6 +1,7 @@
 import "./net-setup";
-import { publicFetch } from "./net-guard";
+import { publicFetch, publicFetchWithTls } from "./net-guard";
 import { getRobots, MAX_CRAWL_DELAY_MS, politeThrottle, USER_AGENT } from "./robots";
+import { tlsExempt } from "./tls-exempt";
 
 
 export class RobotsDisallowedError extends Error {
@@ -18,6 +19,8 @@ export interface PoliteFetchOptions extends Omit<RequestInit, "signal"> {
    * documents for developers (see src/lib/opendata-mn/client.ts). The host delay still applies.
    */
   skipRobots?: boolean;
+  /** Hosts read without checking their certificate (`app_settings.tls_broken_hosts`). */
+  tlsBrokenHosts?: ReadonlySet<string>;
 }
 
 /**
@@ -28,21 +31,23 @@ export interface PoliteFetchOptions extends Omit<RequestInit, "signal"> {
  * re-check and admin "analyze this URL".
  */
 export async function politeFetch(url: string, opts: PoliteFetchOptions = {}): Promise<Response> {
-  const { timeoutMs = 30_000, skipRobots = false, headers, redirect = "follow", ...init } = opts;
+  const { timeoutMs = 30_000, skipRobots = false, tlsBrokenHosts, headers, redirect = "follow", ...init } = opts;
   const u = new URL(url);
   let crawlDelayMs = 0;
   if (!skipRobots) {
-    const robots = await getRobots(u.origin);
+    const robots = await getRobots(u.origin, undefined, undefined, tlsBrokenHosts);
     if (!robots.isAllowed(u.pathname + u.search)) throw new RobotsDisallowedError(url, robots.unavailable);
     crawlDelayMs = Math.min(robots.crawlDelayMs ?? 0, MAX_CRAWL_DELAY_MS);
   }
   await politeThrottle.wait(u.host, crawlDelayMs);
-  return publicFetch(url, {
+  const reqInit: RequestInit = {
     ...init,
     redirect,
     headers: { "user-agent": USER_AGENT, "accept-language": "mn,en;q=0.8", ...headers },
     signal: AbortSignal.timeout(timeoutMs),
-  });
+  };
+  if (tlsBrokenHosts?.size) return publicFetchWithTls(url, reqInit, (hop) => tlsExempt(hop, tlsBrokenHosts));
+  return publicFetch(url, reqInit);
 }
 
 export class ResponseTooLargeError extends Error {

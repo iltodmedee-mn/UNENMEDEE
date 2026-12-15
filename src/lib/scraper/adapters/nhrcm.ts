@@ -1,3 +1,4 @@
+import { isFutureDate } from "../dates";
 import { htmlFragmentToText, MIN_ARTICLE_CHARS, plainTitle } from "../extractor";
 import { politeFetch, readJsonLimited } from "../http";
 import type { ScrapedItem } from "../types";
@@ -12,6 +13,14 @@ import type { ScrapedItem } from "../types";
 export const NHRCM_LIST_URL = "https://nhrcm.gov.mn/back/api/content/list";
 const NEWS_MENU = 7;
 
+function validDay(raw: unknown): Date | null {
+  const day = typeof raw === "string" ? raw.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] : undefined;
+  if (!day) return null;
+  const dt = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== day) return null;
+  return isFutureDate(dt) ? null : dt;
+}
+
 export function parseNhrcmList(json: unknown): ScrapedItem[] {
   const list = (json as { list?: unknown })?.list;
   if (!Array.isArray(list)) throw new Error("nhrcm.gov.mn list: no list array (API changed?)");
@@ -23,14 +32,13 @@ export function parseNhrcmList(json: unknown): ScrapedItem[] {
     const text = htmlFragmentToText(typeof raw.info === "string" ? raw.info : "");
     const title = plainTitle(typeof raw.title === "string" ? raw.title : "");
     if (!title || text.length < MIN_ARTICLE_CHARS) continue;
-    const day = typeof raw.created_at === "string" ? raw.created_at.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] : undefined;
     out.push({
       url: `https://nhrcm.gov.mn/#/page/${menu}/post/view/${id}`,
       title,
       text,
       // A day only (the API prints midnight): the day-level marker, UTC midnight of that day
       // (dates.ts isDayLevel), so it reads as "time unknown" like every other dated-only story (audit B-9).
-      publishedAt: day ? new Date(`${day}T00:00:00Z`) : null,
+      publishedAt: validDay(raw.created_at),
     });
   }
   return out;

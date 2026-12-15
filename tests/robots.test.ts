@@ -113,11 +113,25 @@ describe("getRobots", () => {
     assert.equal(policy.isAllowed("/news"), false);
   });
 
-  it("does not retry a 5xx answer", async () => {
+  it("retries once after a 5xx answer and crawls nothing if still failing", async () => {
     let calls = 0;
     const policy = await getRobots("https://server-error.example", (async () => (calls++, new Response("", { status: 503 }))) as unknown as typeof fetch, 1);
-    assert.equal(calls, 1);
+    assert.equal(calls, 2);
     assert.equal(policy.unavailable, "robots.txt answered HTTP 503");
+    assert.equal(policy.isAllowed("/news"), false);
+  });
+
+  it("recovers from a single transient 502 on retry and does not permanently cache unavailable", async () => {
+    let calls = 0;
+    const recovered = await getRobots(
+      "https://transient-502.example",
+      (async () => (++calls === 1 ? new Response("", { status: 502 }) : ok())) as unknown as typeof fetch,
+      1,
+    );
+    assert.equal(calls, 2);
+    assert.equal(recovered.unavailable, undefined);
+    assert.equal(recovered.isAllowed("/news"), true);
+    assert.equal(recovered.isAllowed("/private/x"), false);
   });
 });
 

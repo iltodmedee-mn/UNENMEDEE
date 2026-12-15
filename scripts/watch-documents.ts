@@ -21,7 +21,8 @@ import { closeDb, getDb, hasDatabase } from "@/db";
 import { appSettings, documents, watchedPages } from "@/db/schema";
 import { fetchAuditRegister, fetchPageDocuments, fetchWatchedPages } from "@/lib/documents/fetch";
 import { docKind, WP_SITES } from "@/lib/documents/watch";
-import { errorDetail, oneLine } from "@/lib/log-safe";
+import { errorDetail, errorLine, oneLine } from "@/lib/log-safe";
+import { requestPurge } from "@/lib/purge-request";
 
 const { values } = parseArgs({ options: { "dry-run": { type: "boolean", default: false } } });
 
@@ -83,10 +84,11 @@ async function main() {
         const known = db
           ? new Map((await db.select({ url: watchedPages.url, modified: watchedPages.modified }).from(watchedPages).where(eq(watchedPages.domain, site.domain))).map((p) => [p.url, p.modified]))
           : new Map<string, string>();
-        const changed = pages.filter((p) => known.get(p.link) !== p.modified).slice(0, PAGES_PER_SITE);
+        const changed = pages.filter((p) => known.get(p.link.slice(0, 1000)) !== p.modified).slice(0, PAGES_PER_SITE);
         let siteNew = 0;
         for (const page of changed) {
-          const firstRead = !known.has(page.link);
+          const pageUrl = page.link.slice(0, 1000);
+          const firstRead = !known.has(pageUrl);
           let links;
           try {
             links = await fetchPageDocuments(site, page);
@@ -104,7 +106,7 @@ async function main() {
                 .returning({ id: documents.id });
               if (!firstRead) siteNew += inserted.length;
             }
-            const row = { url: page.link.slice(0, 1000), domain: site.domain, title: page.title, kind, modified: page.modified, fileCount: links.length, checkedAt: new Date() };
+            const row = { url: pageUrl, domain: site.domain, title: page.title, kind, modified: page.modified, fileCount: links.length, checkedAt: new Date() };
             await db.insert(watchedPages).values(row).onConflictDoUpdate({ target: watchedPages.url, set: row });
           } else {
             console.log(`   ${site.domain} · ${oneLine(page.title, 60)} (${page.modified.slice(0, 10)}): ${links.length} files`);
@@ -127,6 +129,7 @@ async function main() {
   if (db) {
     const now = new Date().toISOString();
     await db.insert(appSettings).values({ key: "documents_checked_at", value: now }).onConflictDoUpdate({ target: appSettings.key, set: { value: now } });
+    if (added > 0) await requestPurge(["documents"]).catch((err: unknown) => console.log(`::warning::cache purge failed: ${errorLine(err)}`));
   }
   console.log(`✓ ${added} new documents; ${failed} of ${sourcesTried} sources failed.`);
 }

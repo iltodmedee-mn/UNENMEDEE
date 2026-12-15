@@ -47,10 +47,17 @@ describe("browser requests are checked before the network (audit S-3)", () => {
     assert.deepEqual(f.did, ["fetch:0", "fulfill"]);
   });
 
-  it("a redirect to a private address is never followed", async () => {
+  it("a redirect to a private address is never followed and disposes the APIResponse", async () => {
+    let disposed = false;
     const f = fakeRoute("https://news.gov.mn/a", { status: 302, headers: { location: "http://10.0.0.5/admin" } });
+    const origFetch = f.route.fetch;
+    f.route.fetch = async (o) => {
+      const r = await origFetch(o);
+      return { ...r, dispose: async () => void (disposed = true) };
+    };
     await guardRoute(f.route, guards());
     assert.deepEqual(f.did, ["fetch:0", "abort:blockedbyclient"]);
+    assert.equal(disposed, true);
   });
 
   it("a redirect to a host with a bad certificate is never followed", async () => {
@@ -87,12 +94,14 @@ describe("browser requests are checked before the network (audit S-3)", () => {
   });
 
   it("a fetch that fails aborts that request instead of throwing out of the route handler", async () => {
+    const errors: string[] = [];
     const f = fakeRoute("https://news.gov.mn/xhr");
     f.route.fetch = async () => {
       throw new Error("Target page, context or browser has been closed");
     };
-    await guardRoute(f.route, guards());
+    await guardRoute(f.route, guards({ onError: (u) => errors.push(u) }));
     assert.deepEqual(f.did, ["abort:failed"]);
+    assert.deepEqual(errors, ["https://news.gov.mn/xhr"]);
   });
 
   it("data: URLs stay in the browser", async () => {
@@ -103,10 +112,11 @@ describe("browser requests are checked before the network (audit S-3)", () => {
 });
 
 describe("Chromium no longer skips certificates for every host", () => {
-  it("crawl.ts launches without --ignore-certificate-errors", async () => {
+  it("crawl.ts launches without --ignore-certificate-errors and blocks Service Workers", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("../src/lib/scraper/crawl.ts", import.meta.url), "utf8");
     assert.ok(!src.includes('"--ignore-certificate-errors"'));
     assert.ok(src.includes("guardRoute(route, routeGuards)"));
+    assert.ok(src.includes('serviceWorkers = "block"'));
   });
 });

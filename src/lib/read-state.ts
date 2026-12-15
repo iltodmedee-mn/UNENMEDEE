@@ -39,10 +39,16 @@ export interface Streak {
   e?: number;
 }
 
+function isRealDay(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 export function parseStreak(raw: string): Streak | null {
   try {
     const s = JSON.parse(raw);
-    if (typeof s?.d !== "string" || !Number.isInteger(s?.n) || s.n <= 0) return null;
+    if (typeof s?.d !== "string" || !isRealDay(s.d) || !Number.isInteger(s?.n) || s.n <= 0) return null;
     return Number.isInteger(s.e) ? { d: s.d, n: s.n, e: s.e } : { d: s.d, n: s.n };
   } catch {
     return null;

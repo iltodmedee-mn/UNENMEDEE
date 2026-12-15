@@ -22,10 +22,10 @@ function useFollows() {
 }
 
 function useSyncFollows(follows: number[]) {
-  const { endpoint } = usePwa();
+  const { endpoint, pushAuth } = usePwa();
   useEffect(() => {
-    if (endpoint) setFollows(endpoint, follows).catch(() => {});
-  }, [endpoint, follows]);
+    if (endpoint && pushAuth) setFollows(endpoint, follows, pushAuth).catch(() => {});
+  }, [endpoint, pushAuth, follows]);
 }
 
 function AlertCta({ count }: { count: number }) {

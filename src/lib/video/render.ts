@@ -137,13 +137,19 @@ export async function renderVideo(opts: { html: string; wav: Buffer; timeline: T
       ff.on("error", reject);
       ff.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${ffErr.slice(-400)}`))));
     });
-    for (let i = 0; i < frames && !pipeErr; i++) {
-      await page.evaluate((t) => (window as unknown as { render: (t: number) => void }).render(t), i / FPS);
-      const jpg = await page.screenshot({ type: "jpeg", quality: 92 });
-      if (!ff.stdin.write(jpg)) await Promise.race([new Promise((r) => ff.stdin.once("drain", r)), done.catch(() => undefined)]);
+    done.catch(() => undefined);
+    try {
+      for (let i = 0; i < frames && !pipeErr; i++) {
+        await page.evaluate((t) => (window as unknown as { render: (t: number) => void }).render(t), i / FPS);
+        const jpg = await page.screenshot({ type: "jpeg", quality: 92 });
+        if (!ff.stdin.write(jpg)) await Promise.race([new Promise((r) => ff.stdin.once("drain", r)), done.catch(() => undefined)]);
+      }
+      ff.stdin.end();
+      await done;
+    } catch (err) {
+      ff.kill("SIGKILL");
+      throw err;
     }
-    ff.stdin.end();
-    await done;
     return await readFile(out);
   } finally {
     await browser.close();

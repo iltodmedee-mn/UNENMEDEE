@@ -20,7 +20,7 @@ import { articles, sources } from "@/db/schema";
 import { AIUnavailableError, callAIWithFallback } from "@/lib/ai/router";
 import { TOPIC_BATCH, TOPIC_MAX_ATTEMPTS, TopicBatchSchema, topicMessages } from "@/lib/ai/topic-classify";
 import { dbBudgetGuard, dbUsageLogger } from "@/lib/ai/usage-log";
-import { errorDetail } from "@/lib/log-safe";
+import { errorDetail, errorLine } from "@/lib/log-safe";
 
 const { values } = parseArgs({ options: { limit: { type: "string", default: "500" } } });
 
@@ -49,6 +49,10 @@ async function main() {
     .orderBy(asc(articles.id))
     .limit(Math.max(1, Number(values.limit) || 500));
   console.log(`🏷️  ${rows.length} articles without a topic`);
+  if (rows.length === 0) {
+    console.log("🏷️  Done: 0 tagged now (0 of 0 have a topic).");
+    return;
+  }
   const log = dbUsageLogger(db);
   const budget = dbBudgetGuard(db);
   let tagged = 0;
@@ -74,14 +78,14 @@ async function main() {
       }
       console.log(`  ✓ ${batch.length} via ${res.provider}/${res.model} → ${res.data.topics.size} tagged`);
     } catch (err) {
-      console.error(`  ✗ batch ${i / TOPIC_BATCH + 1}: ${err instanceof Error ? err.message.split("\n")[0] : err}`);
+      console.error(`  ✗ batch ${i / TOPIC_BATCH + 1}: ${errorLine(err)}`);
       if (err instanceof AIUnavailableError) break;
     }
   }
   const [{ n }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(articles)
-    .where(and(isNotNull(articles.topic), inArray(articles.id, rows.length ? rows.map((r) => r.id) : [0])));
+    .where(and(isNotNull(articles.topic), inArray(articles.id, rows.map((r) => r.id))));
   console.log(`🏷️  Done: ${tagged} tagged now (${n} of ${rows.length} have a topic).`);
 }
 

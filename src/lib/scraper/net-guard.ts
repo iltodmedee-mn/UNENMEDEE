@@ -152,20 +152,60 @@ export const exemptPublicDispatcher = new Agent({
 });
 const exemptConnect = buildConnector({ lookup: publicLookup, rejectUnauthorized: false } as buildConnector.BuildOptions);
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
 /** fetch() restricted to public destinations (same API as the global fetch). */
 export const publicFetch = ((input: string | URL, init: RequestInit = {}) =>
   undiciFetch(input, { ...(init as object), dispatcher: publicDispatcher }) as unknown as Promise<Response>) as typeof fetch;
 
+/**
+ * Public-only fetch() honoring a per-hop TLS exemption predicate (`tls_broken_hosts`).
+ * Redirects are checked manually so an exempt host redirecting to a clean host still gets verified.
+ */
+export async function publicFetchWithTls(
+  url: string,
+  init: RequestInit = {},
+  exempt: (u: URL) => boolean = () => false,
+): Promise<Response> {
+  let cur = url;
+  for (let hop = 0; hop <= 5; hop++) {
+    const u = new URL(cur);
+    if (u.protocol !== "http:" && u.protocol !== "https:") throw new PrivateDestinationError(u.protocol);
+    assertPublicHostLiteral(u);
+    const dispatcher = exempt(u) ? exemptPublicDispatcher : publicDispatcher;
+    const res = (await undiciFetch(cur, { ...(init as object), redirect: "manual", dispatcher })) as unknown as Response;
+    if (!res.url) Object.defineProperty(res, "url", { value: cur });
+    if (!REDIRECT_STATUSES.has(res.status)) return res;
+    const loc = res.headers.get("location");
+    if (!loc || init.redirect === "manual") return res;
+    await res.body?.cancel().catch(() => {});
+    const next = new URL(loc, u);
+    if (next.protocol !== "http:" && next.protocol !== "https:") throw new PrivateDestinationError(next.protocol);
+    cur = next.toString();
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && init.method && !/^(GET|HEAD)$/i.test(init.method))) {
+      init = { ...init, method: "GET", body: undefined };
+    }
+  }
+  throw new Error("Too many redirects");
+}
+
 const hostVerdicts = new Map<string, Promise<boolean>>();
 
-/** Whether a host name resolves only to public addresses (cached per process). For the browser pass. */
+/** Whether a host name resolves only to public addresses (cached per process for definitive verdicts). For the browser pass. */
 export function isPublicHost(hostname: string): Promise<boolean> {
   const h = bare(hostname).toLowerCase();
   if (isBlockedHostLiteral(h)) return Promise.resolve(false);
   if (isIP(h)) return Promise.resolve(true);
   let verdict = hostVerdicts.get(h);
   if (!verdict) {
-    verdict = new Promise<boolean>((resolve) => publicLookup(h, { all: true }, (err) => resolve(!err)));
+    verdict = new Promise<boolean>((resolve) => {
+      publicLookup(h, { all: true }, (err) => {
+        if (!err) return resolve(true);
+        // Transient DNS errors (ETIMEDOUT, EAI_AGAIN, etc.) must not permanently blacklist a domain.
+        if (!(err instanceof PrivateDestinationError)) hostVerdicts.delete(h);
+        resolve(false);
+      });
+    });
     hostVerdicts.set(h, verdict);
   }
   return verdict;

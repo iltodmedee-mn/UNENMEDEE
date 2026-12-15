@@ -202,6 +202,13 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
     certTrusted,
     exempt: (u) => tlsExempt(u, tlsBroken),
     fetchExempt: fetchTlsExempt,
+    onError: (u, err) => {
+      try {
+        progress(`  ⚠ browser route ${new URL(u).hostname}: ${errorMessage(err)}`);
+      } catch {
+        progress(`  ⚠ browser route error: ${errorMessage(err)}`);
+      }
+    },
   };
   const states = new Map<number, SourceState>(
     sources.map((s) => [
@@ -319,11 +326,13 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
           if (article && !(shell && mode === "http")) {
             await saveItem(state, { url, title: article.title, text: article.text, publishedAt: article.publishedAt });
           } else if (mode === "http") {
-            state.run.unqueued(); // give the slot back; the browser pass may fill it
             // No text and no browser pass to try: a photo or video post, remembered like the API
             // sources do, so it is not fetched (8 s) again every run.
             if (!article && !browserEnabled) await sink.markNoText?.(state.source, url);
-            else state.needsBrowserArticles.push(url);
+            else {
+              state.run.unqueued(); // give the slot back; the browser pass will fill it
+              state.needsBrowserArticles.push(url);
+            }
           } else if (!article) {
             // The browser read it too and found no article text: never fetch it again.
             await sink.markNoText?.(state.source, url);
@@ -411,11 +420,20 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
           headless: true,
           launchContext: {
             userAgent: USER_AGENT,
+            useIncognitoPages: true,
             // No --ignore-certificate-errors (it was browser-wide): guardRoute verifies each host,
             // and fetches a tls_broken_hosts host through Node for that host alone (audit S-3).
             launchOptions: {
               executablePath: chromiumExecutablePath(),
             },
+          },
+          browserPoolOptions: {
+            prePageCreateHooks: [
+              (_pageId, _controller, pageOptions) => {
+                // Service workers bypass page.route(), so block them per incognito context.
+                if (pageOptions) (pageOptions as { serviceWorkers?: "allow" | "block" }).serviceWorkers = "block";
+              },
+            ],
           },
           preNavigationHooks: [
             async ({ page, request }) => {
@@ -595,7 +613,7 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
   // Without a browser this run (--no-browser after a failed Chromium install, or a launch error
   // below) a JavaScript-only listing was not tried: it keeps its place instead of backing off as
   // "listing reached but no articles were stored".
-  if (!browserEnabled) for (const s of forBrowser) s.run.browserUnavailable();
+  if (!browserEnabled) for (const s of forBrowser) s.run.browserUnavailable(s.needsBrowserArticles.length > 0);
   if (browserEnabled && forBrowser.length) {
     progress(`🖥  Rendering ${forBrowser.length} JavaScript-heavy source(s) in headless Chromium…`);
     try {
@@ -616,11 +634,11 @@ export async function crawlSources(sources: SourceRef[], sink: ArticleSink, opts
       });
       // No time left for the browser: a JavaScript-only listing the HTTP pass could not read is
       // not a failure and keeps its place in line; everything the HTTP pass did learn is recorded.
-      if (!ran) for (const s of forBrowser) s.run.browserUnavailable();
+      if (!ran) for (const s of forBrowser) s.run.browserUnavailable(s.needsBrowserArticles.length > 0);
     } catch (err) {
       for (const s of forBrowser) {
         s.run.reached();
-        s.run.browserUnavailable();
+        s.run.browserUnavailable(s.needsBrowserArticles.length > 0);
       }
       progress(`  ✗ Browser pass unavailable: ${errorMessage(err)} (set CHROMIUM_EXECUTABLE_PATH or run \`npx playwright install chromium\`)`);
     }
@@ -648,9 +666,11 @@ function articleRequest(state: { sourceId: number }, url: string, mode: Mode = "
  */
 /** At most this much of one browser request fetched through Node (a page, a script). */
 const EXEMPT_MAX_BYTES = 5 * 1024 * 1024;
+const STRIP_RESPONSE_HEADERS = new Set(["content-encoding", "content-length", "transfer-encoding"]);
 
 /** A request to a tls_broken_hosts host, for the browser: public-only, no verification, no redirect followed. */
 async function fetchTlsExempt(req: { url: string; method: string; headers: Record<string, string>; body: Buffer | null }): Promise<ExemptResponse> {
+  const host = new URL(req.url).hostname;
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["host", "content-length", "connection"].includes(k.toLowerCase())));
   const res = (await undiciFetch(req.url, {
     method: req.method,
@@ -660,9 +680,28 @@ async function fetchTlsExempt(req: { url: string; method: string; headers: Recor
     dispatcher: exemptPublicDispatcher,
     signal: AbortSignal.timeout(30_000),
   })) as unknown as Response;
-  const body = Buffer.from(await res.arrayBuffer());
-  if (body.length > EXEMPT_MAX_BYTES) throw new Error(`${new URL(req.url).hostname}: response over ${EXEMPT_MAX_BYTES} bytes`);
-  return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body };
+  const lenHeader = Number(res.headers.get("content-length"));
+  if (Number.isFinite(lenHeader) && lenHeader > EXEMPT_MAX_BYTES) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`${host}: response over ${EXEMPT_MAX_BYTES} bytes`);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (res.body) {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > EXEMPT_MAX_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`${host}: response over ${EXEMPT_MAX_BYTES} bytes`);
+      }
+      chunks.push(value);
+    }
+  }
+  const outHeaders = Object.fromEntries([...res.headers.entries()].filter(([k]) => !STRIP_RESPONSE_HEADERS.has(k.toLowerCase())));
+  return { status: res.status, headers: outHeaders, body: Buffer.concat(chunks) };
 }
 
 export async function firstUnsafeRequest(urls: string[], certTrusted: (url: string) => Promise<boolean>): Promise<string | null> {

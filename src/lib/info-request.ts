@@ -60,7 +60,14 @@ export function missingFields(r: RequestInput): string[] {
 }
 
 /** "2026-11-06" → "2026 оны 11 дүгээр сарын 06"; vowel harmony: 1, 4, 9, 11 take "дүгээр", the rest "дугаар". */
+function validDay(day: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const d = new Date(`${day}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === day ? d : null;
+}
+
 export function letterDate(day: string): string {
+  if (!validDay(day)) return day;
   const [y, m, d] = day.split("-");
   const ordinal = [1, 4, 9, 11].includes(Number(m)) ? "дүгээр" : "дугаар";
   return `${y} оны ${Number(m)} ${ordinal} сарын ${d}`;
@@ -97,7 +104,8 @@ export function buildLetter(r: RequestInput): string {
 
 /** The day `n` working days after `day` (Saturdays and Sundays skipped; public holidays are not). */
 export function addWorkingDays(day: string, n: number): string {
-  const d = new Date(`${day}T12:00:00Z`);
+  const d = validDay(day);
+  if (!d || !Number.isInteger(n) || n < 0) return day;
   let left = n;
   while (left > 0) {
     d.setUTCDate(d.getUTCDate() + 1);

@@ -1,4 +1,5 @@
-import { publicFetch } from "./net-guard";
+import { publicFetch, publicFetchWithTls } from "./net-guard";
+import { tlsExempt } from "./tls-exempt";
 
 /**
  * Minimal, dependency-free robots.txt support (RFC 9309 + Google wildcard semantics).
@@ -143,7 +144,7 @@ export function parseRobots(text: string, agent: string = BOT_NAME): RobotsPolic
   };
 }
 
-const cache = new Map<string, Promise<RobotsPolicy>>();
+const cache = new Map<string, { promise: Promise<RobotsPolicy>; expiresAt: number }>();
 
 /** RFC 9309 § 2.5: at least 500 KiB must be parsed; more is not needed. */
 export const ROBOTS_MAX_BYTES = 500 * 1024;
@@ -164,43 +165,65 @@ async function readHead(res: Response, maxBytes: number): Promise<string> {
   return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, maxBytes));
 }
 
-/** A network error (timeout, reset) gets one more try after this pause; a 5xx answer does not. */
+/** A network error or 5xx on robots.txt gets one more try after this pause. */
 export const ROBOTS_RETRY_MS = 3_000;
+/** Transient failures are not cached forever: later callers may retry after this TTL. */
+export const ROBOTS_TRANSIENT_TTL_MS = 30_000;
 
-/** Fetches (once per origin per process) and parses robots.txt. */
-export function getRobots(origin: string, fetchImpl: typeof fetch = throttledPublicFetch, retryMs = ROBOTS_RETRY_MS): Promise<RobotsPolicy> {
-  const cached = cache.get(origin);
-  if (cached) return cached;
-  const promise = (async () => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const res = await fetchImpl(`${origin}/robots.txt`, {
-          headers: { "user-agent": USER_AGENT },
-          redirect: "follow",
-          signal: AbortSignal.timeout(15_000),
-        });
-        // RFC 9309: an unreachable robots.txt (5xx, network error) means "crawl nothing" for now.
-        if (res.status >= 500) return { ...DISALLOW_ALL, unavailable: `robots.txt answered HTTP ${res.status}` };
-        if (!res.ok) return ALLOW_ALL;
-        const type = res.headers.get("content-type") ?? "";
-        if (type.includes("html")) return ALLOW_ALL;
-        // RFC 9309 lets a crawler stop reading at 500 KiB; a bigger file is read up to that.
-        const text = await readHead(res, ROBOTS_MAX_BYTES);
-        return parseRobots(text);
-      } catch (err) {
-        // Slow .gov.mn hosts drop a connection now and then: one failed attempt used to take the
-        // source out of the run and start its backoff.
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, retryMs));
-          continue;
+/** Fetches (once per origin per process for valid rules) and parses robots.txt. */
+export function getRobots(
+  origin: string,
+  fetchImpl?: typeof fetch,
+  retryMs = ROBOTS_RETRY_MS,
+  tlsBrokenHosts?: ReadonlySet<string>,
+  transientTtlMs = ROBOTS_TRANSIENT_TTL_MS,
+): Promise<RobotsPolicy> {
+  const existing = cache.get(origin);
+  if (existing && Date.now() < existing.expiresAt) return existing.promise;
+  const doFetch = fetchImpl ?? makeThrottledFetch(tlsBrokenHosts);
+  const entry: { promise: Promise<RobotsPolicy>; expiresAt: number } = {
+    expiresAt: Infinity,
+    promise: (async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const res = await doFetch(`${origin}/robots.txt`, {
+            headers: { "user-agent": USER_AGENT },
+            redirect: "follow",
+            signal: AbortSignal.timeout(15_000),
+          });
+          // RFC 9309: a transient 5xx gets one retry; two 5xx mean "crawl nothing" temporarily.
+          if (res.status >= 500) {
+            await res.body?.cancel().catch(() => {});
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, retryMs));
+              continue;
+            }
+            return { ...DISALLOW_ALL, unavailable: `robots.txt answered HTTP ${res.status}` };
+          }
+          if (!res.ok) return ALLOW_ALL;
+          const type = res.headers.get("content-type") ?? "";
+          if (type.includes("html")) return ALLOW_ALL;
+          // RFC 9309 lets a crawler stop reading at 500 KiB; a bigger file is read up to that.
+          const text = await readHead(res, ROBOTS_MAX_BYTES);
+          return parseRobots(text);
+        } catch (err) {
+          // Slow .gov.mn hosts drop a connection now and then: one failed attempt used to take the
+          // source out of the run and start its backoff.
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, retryMs));
+            continue;
+          }
+          const e = err as { name?: string; code?: string; cause?: { code?: string } };
+          return { ...DISALLOW_ALL, unavailable: `robots.txt unreachable (${e.cause?.code ?? e.code ?? e.name ?? "error"})` };
         }
-        const e = err as { name?: string; code?: string; cause?: { code?: string } };
-        return { ...DISALLOW_ALL, unavailable: `robots.txt unreachable (${e.cause?.code ?? e.code ?? e.name ?? "error"})` };
       }
-    }
-  })();
-  cache.set(origin, promise);
-  return promise;
+    })().then((policy) => {
+      if (policy.unavailable) entry.expiresAt = Date.now() + transientTtlMs;
+      return policy;
+    }),
+  };
+  cache.set(origin, entry);
+  return entry.promise;
 }
 
 export async function isAllowedByRobots(url: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
@@ -244,7 +267,11 @@ export class DomainThrottle {
 export const politeThrottle = new DomainThrottle();
 
 /** publicFetch with a slot in politeThrottle: the default robots.txt fetch. */
-const throttledPublicFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-  await politeThrottle.wait(new URL(String(url)).host);
-  return publicFetch(String(url), init);
-}) as typeof fetch;
+function makeThrottledFetch(tlsBrokenHosts?: ReadonlySet<string>): typeof fetch {
+  return (async (url: string | URL | Request, init?: RequestInit) => {
+    const target = String(url);
+    await politeThrottle.wait(new URL(target).host);
+    if (tlsBrokenHosts?.size) return publicFetchWithTls(target, init, (hop) => tlsExempt(hop, tlsBrokenHosts));
+    return publicFetch(target, init);
+  }) as typeof fetch;
+}

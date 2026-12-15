@@ -134,9 +134,11 @@ export function documentLinks(html: string, pageUrl: string, max = 300): DocLink
       const holder = $(a).closest("tr, li, p");
       // Table cells are read one by one (adjacent <td>s have no space between them: "3Гамшгаас").
       const cells = holder.is("tr") ? holder.children("td, th").toArray().map((c) => $(c).text()) : [holder.text()];
-      const context = cells
-        .join(" ")
-        .replace(name, " ")
+      const rawContext = cells.join(" ");
+      const stripped = name
+        ? rawContext.replace(new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}(?![\\p{L}\\p{N}])`, "iu"), " ")
+        : rawContext;
+      const context = stripped
         .replace(/\s+/g, " ")
         .trim()
         .replace(/^\d{1,3}[.)]?\s+/, "");

@@ -34,6 +34,8 @@ describe("discord interactions", () => {
   it("refuses a replay of a signed request (audit S-9)", () => {
     assert.ok(!validDiscordSignature(body, sig, ts, publicHex, Number(ts) * 1000 + 10 * 60_000), "ten minutes later");
     assert.ok(!aimagReply(undefined, "[Click](https://evil.example)", []).includes("](http"), "the echo is plain text");
+    assert.ok(!/https?:\/\/(?!iltodmedee\.mn)/i.test(haihReply("https://evil.example/phish", [])));
+    assert.ok(!/https?:\/\/(?!iltodmedee\.mn)/i.test(aimagReply(undefined, "https://evil.example/phish", [])));
   });
 
   it("registers three commands for servers, DMs and user installs", () => {
@@ -50,6 +52,9 @@ describe("discord interactions", () => {
 
   it("finds places by slug or Mongolian name and autocompletes them", () => {
     assert.equal(findPlaceByName("Ховд")?.slug, "khovd");
+    assert.equal(findPlaceByName("Ховд аймаг")?.slug, "khovd");
+    assert.equal(findPlaceByName("Улаанбаатар хот")?.slug, "ulaanbaatar");
+    assert.equal(findPlaceByName("Сүхбаатар аймаг")?.slug, "sukhbaatar");
     assert.equal(findPlaceByName("khan-uul")?.slug, "khan-uul");
     assert.equal(findPlaceByName("хан уул")?.slug, "khan-uul");
     assert.equal(findPlaceByName("Атлантис"), undefined);
@@ -69,7 +74,7 @@ describe("discord interactions", () => {
     assert.ok(aimagReply(findPlaceByName("Ховд"), "Ховд", []).includes("<https://iltodmedee.mn/place/khovd>"));
   });
 
-  it("edits the deferred reply through the interaction webhook, mentions off", async () => {
+  it("edits the deferred reply through the interaction webhook, mentions and embeds off", async () => {
     let seen: { url: string; body: Record<string, unknown> } | undefined;
     const f = (async (url: string | URL | Request, init?: RequestInit) => {
       seen = { url: String(url), body: JSON.parse(String(init?.body)) };
@@ -78,5 +83,6 @@ describe("discord interactions", () => {
     await editOriginal({ type: 2, application_id: "123", token: "tok" }, "hi @everyone", f);
     assert.equal(seen?.url, "https://discord.com/api/v10/webhooks/123/tok/messages/@original");
     assert.deepEqual(seen?.body.allowed_mentions, { parse: [] });
+    assert.equal(seen?.body.flags, 4);
   });
 });

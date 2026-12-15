@@ -1,5 +1,6 @@
 import * as cheerio from "cheerio";
 
+import { isFutureDate } from "../dates";
 import { htmlFragmentToText, MIN_ARTICLE_CHARS, plainTitle } from "../extractor";
 import { API_MAX_BYTES, politeFetch, readJsonLimited, readTextLimited } from "../http";
 import type { ScrapedItem } from "../types";
@@ -29,8 +30,11 @@ export interface LegalAct {
  * wrote (audit B-9).
  */
 function groupDate(label: string): Date | null {
-  const m = label.match(/(\d{4})-(\d{2})-(\d{2})/);
-  return m ? new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`) : null;
+  const m = label.match(/(\d{4}-\d{2}-\d{2})/);
+  if (!m) return null;
+  const dt = new Date(`${m[1]}T00:00:00Z`);
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== m[1]) return null;
+  return isFutureDate(dt) ? null : dt;
 }
 
 export function parseLegalinfoList(html: string): LegalAct[] {
@@ -47,7 +51,12 @@ export function parseLegalinfoList(html: string): LegalAct[] {
     if (!/lawId=\d+/.test(href)) return;
     const issuer = node.closest("[data-uk-grid]").find("span").not(".txt-number").last().text().trim();
     // The list is the site's markup: only legalinfo.mn's own detail pages are followed.
-    const url = new URL(href, "https://legalinfo.mn");
+    let url: URL;
+    try {
+      url = new URL(href, "https://legalinfo.mn");
+    } catch {
+      return;
+    }
     if (url.protocol !== "https:" || url.hostname !== "legalinfo.mn") return;
     acts.push({ url: url.toString(), title: plainTitle(node.text()), issuer: issuer || null, addedAt: current });
   });

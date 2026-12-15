@@ -160,8 +160,8 @@ export interface CheckState {
   checkedAt: Date | null;
 }
 
-/** What one fetch found: the page's text, or that it is gone (404/410, redirected away), or an error to ignore. */
-export type FetchResult = { kind: "text"; text: string } | { kind: "missing" } | { kind: "error" };
+/** What one fetch found: the page's text, missing (404/redirect), JS SPA shell (needs Chromium), or error. */
+export type FetchResult = { kind: "text"; text: string } | { kind: "missing" } | { kind: "error" } | { kind: "spa" };
 
 export interface Decision {
   /** null = leave the stored status alone (this check proves nothing). */
@@ -171,7 +171,7 @@ export interface Decision {
 }
 
 export function decide(prev: CheckState, stored: string, result: FetchResult, now = new Date()): Decision {
-  if (result.kind === "error") return { status: null, missingCount: prev.missingCount };
+  if (result.kind === "error" || result.kind === "spa") return { status: null, missingCount: prev.missingCount };
   if (result.kind === "missing") {
     // Count a miss only once per GONE_MIN_DAYS, so two misses are really days apart.
     const spaced = !prev.checkedAt || prev.missingCount === 0 || now.getTime() - prev.checkedAt.getTime() >= GONE_MIN_DAYS * 86_400_000;
@@ -193,6 +193,16 @@ export function decide(prev: CheckState, stored: string, result: FetchResult, no
     };
   }
   return { status: "ok", missingCount: 0 };
+}
+
+const SPA_MOUNT = /<(?:div|main)\b[^>]*(?:id=["'](?:__next|app|root|nuxt|__nuxt)["']|ng-version=)|<app-root\b|<script[^>]+(?:\/_next\/static\/|\/assets\/[^"']+\.js|type=["']module["'])/i;
+const TAG_OR_SCRIPT = /<(script|style|noscript|svg)[\s\S]*?<\/\1>|<[^>]+>/gi;
+
+/** True when plain HTTP returned an almost-empty client-side SPA shell rather than static article HTML. */
+export function looksLikeSpaShell(html: string): boolean {
+  if (!SPA_MOUNT.test(html)) return false;
+  const visible = html.replace(TAG_OR_SCRIPT, " ").replace(/\s+/g, " ").trim();
+  return visible.length < MIN_FRESH_CHARS;
 }
 
 /**

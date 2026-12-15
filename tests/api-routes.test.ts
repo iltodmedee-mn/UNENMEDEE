@@ -79,4 +79,20 @@ describe("public API routes (PGlite)", () => {
       [["renewed", [7]]],
     );
   });
+
+  it("push server actions require matching auth secret and Messenger caps oversized webhooks", async () => {
+    const { storeSubscription } = await import("@/lib/push/store");
+    const { setFollows, unsubscribePush } = await import("@/app/push-actions");
+    const ep = "https://fcm.googleapis.com/fcm/send/owned-check";
+    await storeSubscription({ endpoint: ep, keys: { p256dh: VALID_P256DH, auth: AUTH } }, null);
+    assert.equal((await setFollows(ep, [1, 2])).ok, false, "missing auth rejected");
+    assert.equal((await setFollows(ep, [1, 2], "b3RoZXItYXV0aC1zZWNyZXQ")).ok, false, "wrong auth rejected");
+    assert.equal((await setFollows(ep, [1, 2], AUTH)).ok, true);
+    assert.equal((await unsubscribePush(ep, "b3RoZXItYXV0aC1zZWNyZXQ")).ok, false);
+    assert.equal((await unsubscribePush(ep, AUTH)).ok, true);
+
+    const { POST: messengerPost } = await import("@/app/api/messenger/route");
+    const big = new Request("https://iltodmedee.mn/api/messenger", { method: "POST", body: "x".repeat(600_000) });
+    assert.equal((await messengerPost(big)).status, 413);
+  });
 });

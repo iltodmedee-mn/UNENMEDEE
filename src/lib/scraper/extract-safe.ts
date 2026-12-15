@@ -2,6 +2,7 @@ import * as cheerio from "cheerio";
 
 import { contentHash, normalizeText } from "@/lib/text";
 
+import { parseDateValue } from "./dates";
 import type { ExtractedArticle } from "./extractor";
 import { chooseTitle } from "./titles";
 
@@ -66,7 +67,6 @@ export function extractWithCheerio(html: string): ExtractedArticle | null {
   const text = normalizeText(blockTexts($, root).join("\n"));
   if (text.length < 200) return null;
   const published = $('meta[property="article:published_time"]').attr("content") || $("time[datetime]").attr("datetime");
-  const date = published ? new Date(published) : null;
   const title = chooseTitle([$('meta[property="og:title"]').attr("content"), h1, pageTitle], text, siteNames);
-  return { title, text, excerpt: text.slice(0, 200), hash: contentHash(text), publishedAt: date && !Number.isNaN(date.getTime()) ? date : null };
+  return { title, text, excerpt: text.slice(0, 200), hash: contentHash(text), publishedAt: parseDateValue(published) };
 }

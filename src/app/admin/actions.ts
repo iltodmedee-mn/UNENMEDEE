@@ -374,7 +374,7 @@ export async function runFilter(raw: string, forceDeep: boolean): Promise<Filter
       costUsd: out.costUsd,
     };
   } catch (err) {
-    const msg = err instanceof AIUnavailableError ? `${err.message}${err.attempts.length ? `: ${err.attempts.join(" | ")}` : ""}` : String(err);
+    const msg = err instanceof AIUnavailableError ? `${err.message}${err.attempts.length ? `: ${err.attempts.join(" | ")}` : ""}` : errorLine(err, 500);
     return { ok: false, error: msg.slice(0, 500) };
   }
 }
@@ -420,7 +420,11 @@ export async function publishFiltered(payload: z.input<typeof PublishPayload>): 
     [source] = await db
       .insert(sources)
       .values({ name: v.url ? domain : "Редакцийн оруулга", domain, urlPattern: v.url ? `${new URL(v.url).origin}/` : "https://manual.iltod/", category: "agency", isActive: false, discoveredFrom: "admin" })
+      .onConflictDoNothing()
       .returning({ id: sources.id });
+    if (!source) {
+      [source] = await db.select({ id: sources.id }).from(sources).where(eq(sources.domain, domain)).limit(1);
+    }
   }
   // The same text under another URL is the same story (CLAUDE.md §4.2; audit D-3).
   const [dup] = await db.select({ id: articles.id }).from(articles).where(eq(articles.contentHash, contentHash(v.text))).limit(1);
@@ -448,6 +452,6 @@ export async function publishFiltered(payload: z.input<typeof PublishPayload>): 
     .returning({ id: articles.id });
   if (!inserted.length) return { ok: false, message: "Энэ URL/текст аль хэдийн нийтлэгдсэн байна." };
   // A new story: it joins archives and its source page within their own lifetimes.
-  await refreshPublic(slug);
+  await refreshPublic(slug, { shown: true });
   return { ok: true, message: "Нийтэллээ.", slug };
 }

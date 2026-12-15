@@ -135,15 +135,21 @@ export function emptyProgress(): Progress {
   };
 }
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const day = (v: unknown) => {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const ms = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === v ? v : null;
+};
 const numList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is number => typeof x === "number" && Number.isFinite(x)).slice(-ID_MEMORY) : []);
 const strList = (v: unknown, max: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length <= 64).slice(0, max) : []);
 const record = <T>(v: unknown, max: number, item: (x: unknown) => T | null): Record<string, T> => {
   if (!isObj(v)) return {};
   const out: Record<string, T> = {};
   for (const [k, x] of Object.entries(v).slice(0, max)) {
+    if (UNSAFE_KEYS.has(k)) continue;
     const ok = k.length <= 64 ? item(x) : null;
     if (ok !== null) out[k] = ok;
   }
@@ -290,6 +296,7 @@ export function recordRead(prev: Progress, e: ReadEvent): Outcome {
   const p = onDay(prev, e.now);
   if (p.dayReads >= DAILY_CAP) return none(p);
   const today = p.day;
+  const skewDays = p.lastDay ? daysBetween(today, p.lastDay) : 0;
   let gained = XP.read;
   let { streak, bestStreak, returns } = p;
   if (p.lastDay !== today) {
@@ -297,7 +304,7 @@ export function recordRead(prev: Progress, e: ReadEvent): Outcome {
     if (p.lastDay === prevDay(today)) {
       streak++;
       gained += XP.streakDay;
-    } else streak = 1;
+    } else if (skewDays !== 1) streak = 1;
     bestStreak = Math.max(bestStreak, streak);
   }
   const ub = new Date(e.now + UB_MS);
@@ -315,7 +322,7 @@ export function recordRead(prev: Progress, e: ReadEvent): Outcome {
       dayReads: p.dayReads + 1,
       streak,
       bestStreak,
-      lastDay: today,
+      lastDay: skewDays === 1 ? p.lastDay : today,
       returns,
       topics: { ...p.topics, [e.topic]: (p.topics[e.topic] ?? 0) + 1 },
       morning: p.morning + (hour < 8 ? 1 : 0),
@@ -466,10 +473,10 @@ export function importHistory(prev: Progress, e: { readIds: number[]; digestStre
   );
 }
 
-/** The streak as it stands today: alive if the last counted read was today or yesterday. */
+/** The streak as it stands today: alive if the last counted read was today, yesterday, or 1 day ahead (clock skew). */
 export function liveStreak(p: Progress, now: number): number {
   const today = ubDay(now);
-  return p.lastDay === today || p.lastDay === prevDay(today) ? p.streak : 0;
+  return p.lastDay !== null && (p.lastDay === today || p.lastDay === prevDay(today) || daysBetween(today, p.lastDay) === 1) ? p.streak : 0;
 }
 
 export type DayMark = "read" | "missed" | "today-read" | "today-open" | "future";
@@ -480,9 +487,10 @@ export type DayMark = "read" | "missed" | "today-read" | "today-open" | "future"
  */
 export function streakWindow(p: Progress, now: number): { day: string; date: number; mark: DayMark }[] {
   const today = ubDay(now);
+  const anchor = p.lastDay !== null && daysBetween(today, p.lastDay) <= 1 ? p.lastDay : null;
   return [-2, -1, 0, 1, 2].map((offset) => {
     const day = new Date(Date.parse(`${today}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
-    const read = p.lastDay !== null && day <= p.lastDay && daysBetween(day, p.lastDay) < p.streak;
+    const read = anchor !== null && day <= anchor && daysBetween(day, anchor) < p.streak;
     const mark: DayMark = offset > 0 ? "future" : offset === 0 ? (read ? "today-read" : "today-open") : read ? "read" : "missed";
     return { day, date: Number(day.slice(8)), mark };
   });

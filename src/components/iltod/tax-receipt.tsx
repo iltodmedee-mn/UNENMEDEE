@@ -6,7 +6,7 @@ import { formatMntShort, formatNumber } from "@/lib/format";
 import { type BudgetShare, looksLikeSalary, payrollFromInputs, payrollParts, pitSchedule, RATES_CHECKED, SI_RATE, siCapMonthly, taxReceipt, upcomingSchedules } from "@/lib/tax/receipt";
 import { track } from "@/lib/track";
 
-const toNumber = (s: string) => Number(s.replace(/[^\d]/g, "")) || 0;
+const toNumber = (s: string) => Number(s.replace(/[^\d]/g, "").slice(0, 12)) || 0;
 const pct = (x: number) => `${(x * 100).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
 
 function MoneyInput({ id, label, hint, value, onChange }: { id: string; label: string; hint: ReactNode; value: string; onChange: (v: string) => void }) {
