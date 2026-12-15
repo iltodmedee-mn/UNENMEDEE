@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-import { FEED_FILTERS, getArchiveDays, getPoliticianIds, getSitemapSlugs, getSourceHubDomains } from "@/lib/queries";
+import { FEED_FILTERS, getPoliticianIds, getSitemapArchiveDays, getSitemapSlugs, getSourceHubDomains } from "@/lib/queries";
 import { absoluteUrl } from "@/lib/site";
 import { PLACES } from "@/lib/places";
 import { ALL_DIRECTIONS } from "@/lib/promises";
@@ -13,7 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [articles, officials, days, hubs] = await Promise.all([
     getSitemapSlugs(45_000) /* a sitemap holds 50k URLs: every published article is listed */,
     getPoliticianIds(),
-    getArchiveDays(180),
+    getSitemapArchiveDays(180),
     getSourceHubDomains(),
   ]);
   const newest = articles[0]?.lastModified;

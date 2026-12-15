@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
   cacheLife: {
     news: { stale: 300, revalidate: 10_800, expire: 86_400 },
     slow: { stale: 300, revalidate: 21_600, expire: 172_800 },
+    hub: { stale: 300, revalidate: 43_200, expire: 259_200 },
   },
   partialPrefetching: true,
   async headers() {

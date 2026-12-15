@@ -21,6 +21,7 @@ import { detailsDegraded, mayRetire } from "@/lib/officials/roster-guard";
 import { fetchMember, fetchRoster, ROSTER_URL, type MemberInfo } from "@/lib/officials/parliament";
 import { fetchDeclarations, searchXacxomId, xacxomPageUrl, type Declaration } from "@/lib/officials/xacxom";
 import { errorDetail, errorLine } from "@/lib/log-safe";
+import { requestPurge } from "@/lib/purge-request";
 
 const { values } = parseArgs({ options: { "dry-run": { type: "boolean", default: false }, limit: { type: "string" } } });
 
@@ -110,6 +111,9 @@ async function main() {
     process.exitCode = 1;
   }
   console.log(`🏛️  Done: ${ok} synced, ${failed} failed.`);
+  if (!dryRun && ok > 0) {
+    await requestPurge(["officials"]).catch((err: unknown) => console.warn(`  ⚠ cache purge failed: ${errorLine(err)}`));
+  }
   if (failed > list.length / 2) process.exitCode = 1;
 }
 

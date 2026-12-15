@@ -75,6 +75,25 @@ Vercel Usage, одоогийн мөчлөг, эзний хуулсан тоо (�
 
 Шалтгаан (кодоос): main дээр `getCluster` нь `clusters` tag-тай байсан бөгөөд нийтлэлийн хуудас бүр түүнийг дууддаг. Pipeline 30 минут тутам аль нэг кластер өөрчлөгдөхөд `clusters`-ийг purge хийдэг тул кластертай нийтлэлийн хуудас бүр дахин бичигдэж байсан. Мөн энэ 8 хоногт 9 deploy орсон (#328–#345), deploy бүр кэшийг хоосолдог. #346 кластерын хуудсыг өөрчлөгдсөн id-аар нь (`cluster-<id>`) purge хийдэг болгосон. Дараагийн хэмжилт: #346 deploy болсны дараа 3 хоног deploy хийхгүйгээр ISR Writes-ийн өдрийн графикийг харна.
 
+### Хэмжилт 12/15 (Pro мөчлөг, 11/21 – 12/15 ≈25 хоног)
+
+Vercel Usage (нийт Managed Infrastructure `$17.76`, кредит `-$17.57 / $20`, 6 хоног үлдсэн тул сарын эцэс гэхэд `$20` давах хандлагатай):
+
+| Үзүүлэлт | 25 хоногт | Зардал | Эзлэх хувь |
+|---|---|---|---|
+| Fast Origin Transfer | 21 GB | $5.50 | 31% |
+| Fluid Provisioned Memory | 385.78 GB-ц | $5.13 | 29% |
+| ISR Writes | 911.72K | $4.74 | 27% |
+| Fluid Active CPU | 6 ц | $1.11 | 6% |
+| ISR Reads | 655.5K | $0.32 | 2% |
+| CDN Requests / Fast Data Transfer | 927.65K / 15 GB | $0.01 / $0.00 | <1% |
+
+Шалтгаан ба 12/15-ны оновчлол (`perf/vercel-cost-cut-dec-2026`):
+1. 2,606 хуучин (`settled`) мэдээ, хуучин архив, хуучин кластер, 126 гишүүн, мөн бүх хуудасны `RootLayout` дахь `getDonation()` нь `days` (24ц) байсан ба хуучин мэдээ бүрийн `TopicNeighbours` өдөр бүр өөрчлөгдөж HTML hash шинэчилснээр өдөр бүр ISR Write + Origin Transfer бичигдэж байсныг `weeks` (7 хоног) болгосон (админ болон `officials:sync` өөрчлөгдөхөд tag-аар шууд purge хийнэ).
+2. `/article/[slug]/opengraph-image` болон `/officials/[id]/opengraph-image` нь `Cache-Control` тохиргоогүйгээс хандалт бүрд `x-vercel-cache: MISS` болж Satori/Fluid Compute ажиллуулж байсныг `ogImage()`-д `s-maxage=86400, stale-while-revalidate=604800` нэмж зассан.
+3. `robots.ts` дээр AI/SEO scraper bot-ууд (`GPTBot`, `Bytespider`, `ClaudeBot`, `CCBot`, `Amazonbot`, `SemrushBot`, `AhrefsBot`, `PetalBot` гэх мэт) болон `/api/`, `/search`, `/story-image`, `/ig-image`, `/quiz-image`, `/reel`-ийг хаасан (Googlebot/Bingbot хэвээрээ).
+4. `682 KB` `sitemap.xml` нь `getArchiveDays` (3ц)-аас болж өдөрт 8 удаа дахин үүсэж байсныг `getSitemapArchiveDays` (`days`) болгож, `/source/*`-ийг 12ц (`hub`), `/place/*`-ийг 6ц (`slow`) болгосон.
+
 ## Supabase egress
 
 | Хэмжилт | Тоо |
