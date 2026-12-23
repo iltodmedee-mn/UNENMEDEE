@@ -3,9 +3,9 @@
  * run several), so they slow abuse down rather than guarantee a global cap.
  */
 
-/** The caller's IP as Vercel reports it. */
+/** The caller's IP from Cloudflare (`cf-connecting-ip`) or the upstream reverse proxy. */
 export function clientIp(h: Headers): string {
-  return h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  return h.get("cf-connecting-ip") ?? h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
 }
 
 /** Counts failures per key; after `max` failures inside `windowMs` the key is blocked until the window ends. */

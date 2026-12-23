@@ -1,0 +1,12 @@
+.git
+.github
+.claude
+.next
+.demo-db
+node_modules
+tests
+docs
+.env
+.env.*
+!.env.example
+*.log

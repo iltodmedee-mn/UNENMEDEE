@@ -28,11 +28,17 @@ describe("site helpers", () => {
 });
 
 describe("robots.txt", () => {
-  it("allows everything except /admin and lists both sitemaps", () => {
+  it("allows everything except /admin, blocks AI/SEO scrapers and lists both sitemaps", () => {
     const r = robots();
-    const rule = Array.isArray(r.rules) ? r.rules[0] : r.rules;
-    assert.equal(rule.allow, "/");
-    assert.deepEqual(rule.disallow, ["/admin", "/admin/"]);
+    const rules = Array.isArray(r.rules) ? r.rules : [r.rules];
+    const wildcard = rules.find((x) => x.userAgent === "*");
+    assert.ok(wildcard, "wildcard rule present");
+    assert.equal(wildcard.allow, "/");
+    assert.deepEqual(wildcard.disallow, ["/admin", "/admin/"]);
+    for (const bot of ["GPTBot", "ClaudeBot", "Bytespider", "CCBot", "AhrefsBot"]) {
+      const blocked = rules.find((x) => x.userAgent === bot);
+      assert.equal(blocked?.disallow, "/", `${bot} should be disallowed`);
+    }
     assert.deepEqual(r.sitemap, [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/news-sitemap.xml`]);
   });
 });
