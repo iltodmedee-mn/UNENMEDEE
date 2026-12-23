@@ -2,7 +2,7 @@ import { and, count, desc, eq, gte, inArray, isNotNull, lt, lte, sql, type SQL }
 import { cacheLife, cacheTag } from "next/cache";
 
 import { getDb, hasDatabase } from "@/db";
-import { aiUsageLogs, appSettings, articles, assetDeclarations, clusters, digests, donations, feedSnapshots, indicatorSnapshots, openDatasets, politicians, pressItems, pressLinks, sources, tenders, documents, watchedPages, transparencyLedger, type AssetDeclaration, type OpenDataset, type Politician } from "@/db/schema";
+import { aiUsageLogs, appSettings, articles, assetDeclarations, clusters, digests, donations, feedSnapshots, indicatorSnapshots, openDatasets, politicians, pressItems, pressLinks, seenUrls, sources, tenders, documents, watchedPages, transparencyLedger, type AssetDeclaration, type OpenDataset, type Politician } from "@/db/schema";
 import { shiftDate, ubDateKey, ubDayBounds } from "@/lib/archive";
 import { activeBlacklist } from "@/lib/opendata-mn/highlights";
 import { type BuyerSign, buyerSigns, type BuyerStats, isNonCompetitive, nationalShares, type NationalShares } from "@/lib/procurement/signs";
@@ -17,6 +17,8 @@ import type { OfficialCompaniesSnapshot } from "@/lib/officials/companies";
 import { normShort, sharedShortNames, suspectUnitYears } from "@/lib/officials/flags";
 import { HIDDEN_YEARS_KEY, type HiddenYears, parseHiddenYears } from "@/lib/officials/hidden";
 import type { SourceDiff, SourceStatus } from "@/lib/scraper/recheck";
+import { SPAM_HASH } from "@/lib/scraper/spam";
+import { parseTlsReport, TLS_BROKEN_KEY } from "@/lib/scraper/tls-exempt";
 import { isPressBlindspot } from "@/lib/press/outlets";
 import { toPrefixQuery } from "@/lib/search";
 import { feedKey, FIRST_PAGE, parseSnapshot, snapshotTag, toDate } from "@/lib/snapshots";
@@ -976,6 +978,10 @@ export interface SourceHealth {
   visibleCount: number;
   /** Whole days since the last scrape attempt, computed with the cached query (null = never). */
   staleDays: number | null;
+  /** Host failed TLS verification in the weekly source re-check (app_settings.tls_broken_hosts). */
+  tlsBroken: boolean;
+  /** Count of injected gambling/piracy spam URLs blocked by the scraper (seen_urls.content_hash = 'spam'). */
+  spamBlockedCount: number;
 }
 
 export async function getSources(): Promise<SourceHealth[]> {
@@ -994,6 +1000,8 @@ export async function getSources(): Promise<SourceHealth[]> {
     articleCount: 0,
     visibleCount: 0,
     staleDays: null,
+    tlsBroken: false,
+    spamBlockedCount: 0,
   }));
   return safe("getSources", fallback, async () => {
     const db = getDb();
@@ -1006,24 +1014,44 @@ export async function getSources(): Promise<SourceHealth[]> {
       .from(articles)
       .groupBy(articles.sourceId)
       .as("counts");
-    const rows = await db
-      .select({
-        id: sources.id,
-        name: sources.name,
-        domain: sources.domain,
-        category: sources.category,
-        isActive: sources.isActive,
-        lastScrapedAt: sources.lastScrapedAt,
-        staleDays: sql<number | null>`floor(extract(epoch from now() - ${sources.lastScrapedAt}) / 86400)::int`,
-        lastError: sources.lastError,
-        consecutiveFailures: sources.consecutiveFailures,
-        articleCount: sql<number>`coalesce(${counts.n}, 0)::int`,
-        visibleCount: sql<number>`coalesce(${counts.visible}, 0)::int`,
-      })
-      .from(sources)
-      .leftJoin(counts, eq(counts.sourceId, sources.id))
-      .orderBy(sources.category, sources.name);
-    return rows;
+    const [rows, tlsRows, spamRows] = await Promise.all([
+      db
+        .select({
+          id: sources.id,
+          name: sources.name,
+          domain: sources.domain,
+          category: sources.category,
+          isActive: sources.isActive,
+          lastScrapedAt: sources.lastScrapedAt,
+          staleDays: sql<number | null>`floor(extract(epoch from now() - ${sources.lastScrapedAt}) / 86400)::int`,
+          lastError: sources.lastError,
+          consecutiveFailures: sources.consecutiveFailures,
+          articleCount: sql<number>`coalesce(${counts.n}, 0)::int`,
+          visibleCount: sql<number>`coalesce(${counts.visible}, 0)::int`,
+        })
+        .from(sources)
+        .leftJoin(counts, eq(counts.sourceId, sources.id))
+        .orderBy(sources.category, sources.name),
+      db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, TLS_BROKEN_KEY)).limit(1),
+      db
+        .select({ sourceId: seenUrls.sourceId, n: count().as("n") })
+        .from(seenUrls)
+        .where(eq(seenUrls.contentHash, SPAM_HASH))
+        .groupBy(seenUrls.sourceId),
+    ]);
+    const brokenHosts = new Set(parseTlsReport(tlsRows[0]?.value)?.hosts ?? []);
+    const spamBySource = new Map<number, number>();
+    for (const r of spamRows) {
+      if (r.sourceId !== null) spamBySource.set(r.sourceId, Number(r.n));
+    }
+    return rows.map((r) => {
+      const host = r.domain.toLowerCase();
+      return {
+        ...r,
+        tlsBroken: brokenHosts.has(host) || brokenHosts.has(`www.${host}`),
+        spamBlockedCount: spamBySource.get(r.id) ?? 0,
+      };
+    });
   });
 }
 

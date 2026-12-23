@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  cacheMaxMemorySize: 150 * 1024 * 1024,
   // The demo database (`npm run demo`) is loaded from node_modules at run time, never bundled.
   serverExternalPackages: ["@electric-sql/pglite"],
   cacheComponents: true,

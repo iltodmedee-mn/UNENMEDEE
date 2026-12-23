@@ -88,7 +88,7 @@ export function deployProblem(o: { live: string | null; main: string | null; mai
     rule: "deploy",
     ids: [],
     slugs: [],
-    text: `Сайт хуучин хувилбар дээр байна: сайт ${o.live.slice(0, 7)}, main ${o.main.slice(0, 7)} (${minutes} минутын өмнө). Vercel → Deployments-ийг шалгана: шинэ deploy үүсээгүй бол Settings → Git холболтыг дахин холбоно, улаан бол build-ийн алдааг уншина.`,
+    text: `Сайт хуучин хувилбар дээр байна: сайт ${o.live.slice(0, 7)}, main ${o.main.slice(0, 7)} (${minutes} минутын өмнө). GitHub Actions → Deploy to Oracle Cloud-ийг шалгана: улаан бол build/SSH алдааг уншина.`,
   };
 }
 

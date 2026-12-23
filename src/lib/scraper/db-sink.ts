@@ -8,6 +8,7 @@ import { API_ADAPTERS } from "./adapters";
 import type { ArticleSink } from "./crawl";
 import { isDayLevel, isFutureDate, MAX_AGE_DAYS, publishDecision } from "./dates";
 import { isStaticPageUrl } from "./links";
+import { looksLikeHackedSpam, SPAM_HASH } from "./spam";
 import { firstSentenceTitle, isGenericTitle, looksEmptyBody, looksLikeNavigation, looksLikeUnitPage, unshoutTitle } from "./titles";
 import type { ScrapedItem, SourceRef, SourceRunResult } from "./types";
 
@@ -113,6 +114,11 @@ export function createDbSink(db: DB, options: SinkOptions = {}): ArticleSink {
     },
 
     async save(source: SourceRef, item: ScrapedItem) {
+      // Drop SEO/gambling/piracy spam injected onto compromised .gov.mn sites before any DB/LLM work.
+      if (looksLikeHackedSpam({ title: item.title, text: item.text, url: item.url })) {
+        await db.insert(seenUrls).values({ originalUrl: item.url, contentHash: SPAM_HASH, sourceId: source.id }).onConflictDoNothing();
+        return "duplicate";
+      }
       // Hash the full cleaned text BEFORE any LLM call (CLAUDE.md rule #2).
       const hash = contentHash(item.text);
       // Claimed for this run before the database check: two URLs of one page saved by concurrent

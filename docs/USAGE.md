@@ -111,3 +111,4 @@ Vercel Usage, одоогийн мөчлөг, эзний хуулсан тоо (�
 | 11/17 | Egress бууруулалт | Гишүүдийн нэрийг нэрээр нь унших, тендерийн дахин тооцоог зөвхөн өөрчлөлттэй үед (#323) |
 | 11/17 | Аудит 9 (deprecated API, schema, bundle) | 6 засвар (#325) |
 | 11/22 | Vercel Hobby оролдлого | Дээрх хэсэг (#326 – #330) |
+| 12/23 | Oracle Cloud Always Free + Cloudflare Tunnel шилжилт | Vercel-ийг бүрэн орхиж `ap-tokyo-1` `VM.Standard.A1.Flex` (`1 OCPU / 6 GB RAM`, 50 GB диск, `$0/сар`) + Cloudflare Free CDN/Tunnel (`ULN` PoP) руу шилжсэн; AI/SEO бот хаасан, `deploy.yml` ARM64 build + `.env.github` sync ажилладаг (#375–#378) |
