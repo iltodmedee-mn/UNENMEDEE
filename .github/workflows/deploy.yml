@@ -1,0 +1,139 @@
+# Builds the standalone Next.js ARM64 container image on GitHub's free ubuntu-24.04-arm runner,
+# pushes it to ghcr.io/iltodmedee-mn/unenmedee, syncs shared DB/AI runtime env from GitHub
+# Secrets/Variables into /opt/unenmedee/.env.github over SSH stdin, and rolls the Oracle VM.
+# Skips docs/tests/scripts/workflow-only pushes (same exclusions as DEPLOY_EXCLUDES in check-feed.ts).
+name: Deploy to Oracle Cloud
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/**"
+      - ".claude/**"
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-deploy:
+    if: github.repository_owner == 'iltodmedee-mn'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ARM64 Docker image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/iltodmedee-mn/unenmedee:latest
+            ghcr.io/iltodmedee-mn/unenmedee:${{ github.sha }}
+          build-args: |
+            GIT_COMMIT_SHA=${{ github.sha }}
+            NEXT_PUBLIC_SITE_URL=https://iltodmedee.mn
+            NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY || vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+            NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=${{ vars.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }}
+            NEXT_PUBLIC_BING_SITE_VERIFICATION=${{ vars.NEXT_PUBLIC_BING_SITE_VERIFICATION }}
+
+      - name: Deploy on Oracle Cloud VM
+        env:
+          SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          HOST: ${{ secrets.ORACLE_HOST }}
+          USER: ${{ secrets.ORACLE_USER }}
+          # Shared DB, social & AI runtime config mirrored to /opt/unenmedee/.env.github so /admin
+          # always matches the pipeline (docs/CONFIG.md). Piped over SSH stdin; never logged.
+          SYNC_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SYNC_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SYNC_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SYNC_GEMINI_FREE_TIER: ${{ vars.GEMINI_FREE_TIER }}
+          SYNC_REQUESTY_API_KEY: ${{ secrets.REQUESTY_API_KEY }}
+          SYNC_NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          SYNC_MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          SYNC_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SYNC_ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          SYNC_DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SYNC_GROK_API_KEY: ${{ secrets.GROK_API_KEY }}
+          SYNC_AI_MONTHLY_BUDGET_USD: ${{ vars.AI_MONTHLY_BUDGET_USD }}
+          SYNC_AI_DAILY_BUDGET_USD: ${{ vars.AI_DAILY_BUDGET_USD }}
+          SYNC_AI_TIER1_CHAIN: ${{ vars.AI_TIER1_CHAIN }}
+          SYNC_AI_TIER2_CHAIN: ${{ vars.AI_TIER2_CHAIN }}
+          SYNC_FB_GRAPH_VERSION: ${{ vars.FB_GRAPH_VERSION }}
+          SYNC_GROQ_MODEL: ${{ vars.GROQ_MODEL }}
+          SYNC_GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          SYNC_GEMINI_DEEP_MODEL: ${{ vars.GEMINI_DEEP_MODEL }}
+          SYNC_REQUESTY_MODEL: ${{ vars.REQUESTY_MODEL }}
+          SYNC_NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
+          SYNC_MISTRAL_MODEL: ${{ vars.MISTRAL_MODEL }}
+          SYNC_OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
+          SYNC_ZAI_MODEL: ${{ vars.ZAI_MODEL }}
+          SYNC_DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL }}
+          SYNC_GROK_MODEL: ${{ vars.GROK_MODEL }}
+          SYNC_GEMINI_PRICE_IN: ${{ vars.GEMINI_PRICE_IN }}
+          SYNC_GEMINI_PRICE_OUT: ${{ vars.GEMINI_PRICE_OUT }}
+          SYNC_NVIDIA_PRICE_IN: ${{ vars.NVIDIA_PRICE_IN }}
+          SYNC_NVIDIA_PRICE_OUT: ${{ vars.NVIDIA_PRICE_OUT }}
+          SYNC_GROQ_PRICE_IN: ${{ vars.GROQ_PRICE_IN }}
+          SYNC_GROQ_PRICE_OUT: ${{ vars.GROQ_PRICE_OUT }}
+          SYNC_REQUESTY_PRICE_IN: ${{ vars.REQUESTY_PRICE_IN }}
+          SYNC_REQUESTY_PRICE_OUT: ${{ vars.REQUESTY_PRICE_OUT }}
+          SYNC_MISTRAL_PRICE_IN: ${{ vars.MISTRAL_PRICE_IN }}
+          SYNC_MISTRAL_PRICE_OUT: ${{ vars.MISTRAL_PRICE_OUT }}
+          SYNC_OPENROUTER_PRICE_IN: ${{ vars.OPENROUTER_PRICE_IN }}
+          SYNC_OPENROUTER_PRICE_OUT: ${{ vars.OPENROUTER_PRICE_OUT }}
+          SYNC_ZAI_PRICE_IN: ${{ vars.ZAI_PRICE_IN }}
+          SYNC_ZAI_PRICE_OUT: ${{ vars.ZAI_PRICE_OUT }}
+          SYNC_DEEPSEEK_PRICE_IN: ${{ vars.DEEPSEEK_PRICE_IN }}
+          SYNC_DEEPSEEK_PRICE_OUT: ${{ vars.DEEPSEEK_PRICE_OUT }}
+          SYNC_GROK_PRICE_IN: ${{ vars.GROK_PRICE_IN }}
+          SYNC_GROK_PRICE_OUT: ${{ vars.GROK_PRICE_OUT }}
+          SYNC_GEMINI_DAILY_MAX_CALLS: ${{ vars.GEMINI_DAILY_MAX_CALLS }}
+          SYNC_NVIDIA_DAILY_MAX_CALLS: ${{ vars.NVIDIA_DAILY_MAX_CALLS }}
+          SYNC_GROQ_DAILY_MAX_CALLS: ${{ vars.GROQ_DAILY_MAX_CALLS }}
+          SYNC_REQUESTY_DAILY_MAX_CALLS: ${{ vars.REQUESTY_DAILY_MAX_CALLS }}
+          SYNC_MISTRAL_DAILY_MAX_CALLS: ${{ vars.MISTRAL_DAILY_MAX_CALLS }}
+          SYNC_OPENROUTER_DAILY_MAX_CALLS: ${{ vars.OPENROUTER_DAILY_MAX_CALLS }}
+          SYNC_ZAI_DAILY_MAX_CALLS: ${{ vars.ZAI_DAILY_MAX_CALLS }}
+          SYNC_DEEPSEEK_DAILY_MAX_CALLS: ${{ vars.DEEPSEEK_DAILY_MAX_CALLS }}
+          SYNC_GROK_DAILY_MAX_CALLS: ${{ vars.GROK_DAILY_MAX_CALLS }}
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$HOST" ] || [ -z "$USER" ]; then
+            echo "::warning::ORACLE_SSH_KEY / ORACLE_HOST / ORACLE_USER not set yet: image pushed, skipping remote deploy."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          python3 -c '
+import os, sys
+for k, v in sorted(os.environ.items()):
+    if not k.startswith("SYNC_") or not v:
+        continue
+    clean = v.replace("\r", "").replace("\n", "")
+    if clean:
+        sys.stdout.write(f"{k[5:]}={clean}\n")
+' | ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
+            "umask 077 && cat > /opt/unenmedee/.env.github.tmp && mv /opt/unenmedee/.env.github.tmp /opt/unenmedee/.env.github"
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
+            "cd /opt/unenmedee && docker compose pull web && docker compose up -d --remove-orphans"
+          rm -f ~/.ssh/id_deploy

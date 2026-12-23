@@ -5,10 +5,20 @@ import { geminiModelPrice } from "@/lib/ai/pricing";
 import { clusterMessages, digestMessages, tier1Messages, TIER1_SYSTEM, tier2Messages, wrap } from "@/lib/ai/prompts";
 import { geminiModel } from "@/lib/ai/router";
 import { topicMessages } from "@/lib/ai/topic-classify";
-import { failureLimiter } from "@/lib/rate-limit";
+import { clientIp, failureLimiter } from "@/lib/rate-limit";
 import { safeHttpUrl } from "@/lib/site";
 
 describe("admin login limiter", () => {
+  it("reads cf-connecting-ip before x-real-ip and x-forwarded-for", () => {
+    assert.equal(
+      clientIp(new Headers({ "cf-connecting-ip": "203.0.113.10", "x-real-ip": "10.0.0.1", "x-forwarded-for": "10.0.0.2, 10.0.0.3" })),
+      "203.0.113.10",
+    );
+    assert.equal(clientIp(new Headers({ "x-real-ip": "198.51.100.2", "x-forwarded-for": "10.0.0.2" })), "198.51.100.2");
+    assert.equal(clientIp(new Headers({ "x-forwarded-for": "192.0.2.5, 10.0.0.1" })), "192.0.2.5");
+    assert.equal(clientIp(new Headers()), "unknown");
+  });
+
   it("blocks a key after the limit and frees it when the window ends or on success", () => {
     const limiter = failureLimiter(3, 60_000);
     const t = 1_000_000;

@@ -1,16 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   // The demo database (`npm run demo`) is loaded from node_modules at run time, never bundled.
   serverExternalPackages: ["@electric-sql/pglite"],
-  // sharp + libvips (glibc, musl and wasm builds, ~35 MB) were traced into every server
-  // function. Vercel optimizes next/image on its own infrastructure and next/og uses Satori, so
-  // no function needs them; with ~40 functions per deployment they filled the 10 GB Hobby
-  // "Functions Storage".
-  outputFileTracingExcludes: {
-    "/**": ["node_modules/sharp/**", "node_modules/@img/**"],
-    "/*": ["node_modules/sharp/**", "node_modules/@img/**"],
-  },
   cacheComponents: true,
   // Cache lifetimes (Nov 2026: the built-in "minutes" profile, read by the header on every page,
   // re-rendered every visited page once a minute: 306 K ISR writes against Hobby's 200 K). A new
