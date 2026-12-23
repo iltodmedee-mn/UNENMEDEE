@@ -124,7 +124,7 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          python3 -c 'import os,sys;[sys.stdout.write(f"{k[5:]}={v.replace(chr(13),\"\").replace(chr(10),\"\")}\n") for k,v in sorted(os.environ.items()) if k.startswith("SYNC_") and v.strip()]' \
+          python3 -c 'import os,sys;[sys.stdout.write(k[5:]+"="+v.replace("\r","").replace("\n","")+"\n") for k,v in sorted(os.environ.items()) if k.startswith("SYNC_") and v.strip()]' \
             | ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
               "umask 077 && cat > /opt/unenmedee/.env.github.tmp && mv /opt/unenmedee/.env.github.tmp /opt/unenmedee/.env.github"
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new "$USER@$HOST" \
