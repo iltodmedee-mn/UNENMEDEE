@@ -236,7 +236,7 @@ export function healthProblems(s: HealthSnapshot, config: HealthConfig, now = ne
     if (g.widespreadClusters > 0) info(`${g.widespreadClusters} кластерын мэдээнүүд хооронд 7 хоногоос их зайтай: өөр өөр үйл явдлыг нэгтгэсэн байж болзошгүй (clustering.ts, /clusters-ийг шалгах).`);
     if (g.duplicateHashes > 0) info(`Ижил текстийг ${g.duplicateHashes} удаа давхар хадгалсан (content_hash давхардсан): db-sink-ийн давхардлын шалгалтыг шалгах.`);
     // The count is the error's total since it was first seen, not the last 24 h (audit R-5).
-    if (g.siteErrors?.length) info(`Сайт сүүлийн 24 цагт серверийн алдаа гаргасан (тоо нь анх гарснаас хойших нийт): ${g.siteErrors.map((e) => `${e.route.replace(/@/g, "＠").replace(/`/g, "'")} (${e.route.startsWith("CLIENT ") ? `нийт ≈${e.count * 10} уншигч` : `нийт ${e.count}×`}): ${e.message.replace(/@/g, "＠").replace(/`/g, "'")}`).join("; ")}. «CLIENT» гэсэн нь уншигчийн утас/хөтөч дээрх JavaScript алдаа; бусдыг Vercel-ийн лог дээр «[request-error]» гэж хайж дэлгэрэнгүйг харна.`);
+    if (g.siteErrors?.length) info(`Сайт сүүлийн 24 цагт серверийн алдаа гаргасан (тоо нь анх гарснаас хойших нийт): ${g.siteErrors.map((e) => `${e.route.replace(/@/g, "＠").replace(/`/g, "'")} (${e.route.startsWith("CLIENT ") ? `нийт ≈${e.count * 10} уншигч` : `нийт ${e.count}×`}): ${e.message.replace(/@/g, "＠").replace(/`/g, "'")}`).join("; ")}. «CLIENT» гэсэн нь уншигчийн утас/хөтөч дээрх JavaScript алдаа; бусдыг Oracle VM-ийн лог дээр (docker compose logs web) «[request-error]» гэж хайж дэлгэрэнгүйг харна.`);
     if (g.egressMbPerDay != null && g.egressMbPerDay > EGRESS_MB_PER_DAY_WARN) info(`Supabase egress өдөрт ≈${g.egressMbPerDay} MB (тооцоолол): үнэгүй 5 GB-д багтахын тулд өдөрт ${EGRESS_MB_PER_DAY_WARN} MB-аас бага байх ёстой. Хэтэрвэл Supabase төслийг хязгаарлана; extensions.pg_stat_statements-ээс хамгийн их мөр буцаасан query-г олж засна (docs/agents/stack.md, Supabase egress).`);
     if (g.hoursSinceSnapshot != null && g.hoursSinceSnapshot > 2) info(`Нүүр болон сэдвийн хуудсуудын snapshot ${Math.round(g.hoursSinceSnapshot)} цаг шинэчлэгдээгүй: хуудсууд хуучин мэдээг харуулсаар байна. Pipeline-ийн «snapshots:write» алхмын логийг шалгана.`);
     if (g.unreadableSources?.length) info(`Долоо хоногийн шалгалт: эдгээр сайтын хуудас нээгдэж байгаа ч текст уншигдахгүй байна (хоосон/уншсан): ${g.unreadableSources.join(", ")}. Сайтын бүтэц өөрчлөгдсөн байж магадгүй тул тэндээс шинэ мэдээ ирэхгүй болно; адаптерыг шалгана.`);
@@ -313,9 +313,9 @@ export function healthProblems(s: HealthSnapshot, config: HealthConfig, now = ne
 
   const n = s.network;
   if (n) {
-    if (!n.siteOk) urgent(`iltodmedee.mn нээгдэхгүй байна (${n.siteStatus}): Vercel, домэйн шалгах.`);
+    if (!n.siteOk) urgent(`iltodmedee.mn нээгдэхгүй байна (${n.siteStatus}): Oracle VM, Cloudflare Tunnel, домэйн шалгах.`);
     if (n.siteOk && !n.feedOk) info(`/feed.xml RSS эвдэрсэн байна.`);
-    if (n.siteCertValidTo && daysUntil(n.siteCertValidTo, now) < 20) urgent(`iltodmedee.mn-ийн TLS гэрчилгээ ${ymd(n.siteCertValidTo)}-нд дуусна (Vercel өөрөө сунгадаг: DNS-ээ шалгах).`);
+    if (n.siteCertValidTo && daysUntil(n.siteCertValidTo, now) < 20) urgent(`iltodmedee.mn-ийн TLS гэрчилгээ ${ymd(n.siteCertValidTo)}-нд дуусна (Cloudflare өөрөө сунгадаг: DNS/SSL-ээ шалгах).`);
     if (!n.securityTxtExpires) info(`/.well-known/security.txt уншигдсангүй.`);
     else if (daysUntil(n.securityTxtExpires, now) < 30) info(`security.txt-ийн Expires ${ymd(n.securityTxtExpires)}: сунгах.`);
   }
