@@ -118,6 +118,17 @@ export interface PushPayload {
   tag?: string;
 }
 
+/**
+ * HTTP `Topic` header for Web Push (RFC 8030). RFC allows `-` and `_`, but Apple's
+ * `web.push.apple.com` rejects non-alphanumeric characters with `400 BadWebPushTopic`,
+ * so we strip them to `[A-Za-z0-9]` (max 32 chars). `p.tag` itself stays untouched in
+ * the JSON payload for `ServiceWorkerRegistration.showNotification` deduplication.
+ */
+export function pushTopic(tag?: string): string | undefined {
+  const clean = tag?.replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+  return clean || undefined;
+}
+
 /** Notifications are short: Android shows ~2 lines, iOS ~4. */
 export function clip(text: string, max: number): string {
   const t = text.replace(/\s+/g, " ").trim();

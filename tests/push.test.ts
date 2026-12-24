@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { articlePayload, classifyPushFailure, clip, digestPayload, isAllowedPushEndpoint, ipAllowed, isSystemicFailure, MAX_PUSH_FAILURES, newsPayload, parseSubscribeRequest, PUSH_PER_IP_PER_HOUR, resetIpLimit, SubscriptionSchema } from "@/lib/push/core";
+import { articlePayload, classifyPushFailure, clip, digestPayload, isAllowedPushEndpoint, ipAllowed, isSystemicFailure, MAX_PUSH_FAILURES, newsPayload, parseSubscribeRequest, PUSH_PER_IP_PER_HOUR, pushTopic, resetIpLimit, SubscriptionSchema } from "@/lib/push/core";
 
 /** A real P-256 public point: the keys are now checked to lie on the curve (audit S-6). */
 const VALID_P256DH = "BPe38kOyL4cN8Pnaf-62lVPknyC-N67sYFzhYzlsJe95AtVhV6QyPxF3hAQNkuF09ZNwAsJ7ynGxjWxxULF6nhM";
@@ -90,6 +90,16 @@ describe("push payloads", () => {
     const many = newsPayload([article, { ...article, id: 8 }, { ...article, id: 9 }])!;
     assert.equal(many.url, "/article/tosov-2027");
     assert.match(many.body, /\+2 чухал мэдээ$/);
+  });
+
+  it("normalizes Web Push Topic headers to alphanumeric only (Apple APNs rejects hyphens)", () => {
+    assert.equal(pushTopic("article-10349"), "article10349");
+    assert.equal(pushTopic(articlePayload(article).tag), "article7");
+    assert.equal(pushTopic("digest"), "digest");
+    assert.equal(pushTopic("a-b_c".repeat(20)), "abc".repeat(10) + "ab");
+    assert.equal(pushTopic("---___"), undefined);
+    assert.equal(pushTopic(""), undefined);
+    assert.equal(pushTopic(undefined), undefined);
   });
 });
 

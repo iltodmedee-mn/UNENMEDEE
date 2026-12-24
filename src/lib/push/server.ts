@@ -4,7 +4,7 @@ import webpush from "web-push";
 import type { DB } from "@/db";
 import { appSettings, pushSubscriptions } from "@/db/schema";
 
-import { classifyPushFailure, isSystemicFailure, MAX_PUSH_FAILURES, type PushPayload, pushFailureText } from "./core";
+import { classifyPushFailure, isSystemicFailure, MAX_PUSH_FAILURES, type PushPayload, pushFailureText, pushTopic } from "./core";
 import { errorLine, oneLine } from "@/lib/log-safe";
 
 /**
@@ -104,7 +104,7 @@ export async function sendToAll(db: DB, payloads: PushPayload[]): Promise<SendRe
             await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(p), {
               TTL: 6 * 3_600,
               urgency: "normal",
-              topic: p.tag?.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, "-"),
+              topic: pushTopic(p.tag),
             });
             result.sent++;
           } catch (err) {
