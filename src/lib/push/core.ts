@@ -164,7 +164,9 @@ export function newsPayload(stories: NotifiableArticle[]): PushPayload | null {
   const p = articlePayload(top);
   if (rest.length === 0) return p;
   const firstLine = tldrSentences(top.tldr ?? "", 1)[0] ?? "";
-  return { ...p, body: clip(`${firstLine ? `${firstLine} ` : ""}+${rest.length} чухал мэдээ`, 160), tag: "news" };
+  // Unique tag per lead story so consecutive multi-story pushes do not silently replace an unread
+  // notification in the mobile tray; pushTopic() strips the hyphen for Apple APNs.
+  return { ...p, body: clip(`${firstLine ? `${firstLine} ` : ""}+${rest.length} чухал мэдээ`, 160), tag: `news-${top.id}` };
 }
 
 export const TEST_PAYLOAD: PushPayload = {
@@ -174,13 +176,14 @@ export const TEST_PAYLOAD: PushPayload = {
   tag: "test",
 };
 
-export function digestPayload(d: { title: string; intro: string; kind: string; generatedBy?: string }): PushPayload {
+export function digestPayload(d: { id?: number; title: string; intro: string; kind: string; generatedBy?: string }): PushPayload {
   return {
     title: clip(`🗞 ${d.kind === "30d" ? "30 хоногийн тойм" : "Онцлох тойм"}: ${d.title}`, 90),
     // A rule-based edition says so first: the body is clipped, the note must survive.
     body: clip(d.generatedBy === "rule-based" ? `AI редакторгүй, дүрмээр эрэмбэлсэн. ${d.intro}` : d.intro, 160),
     url: "/digest",
-    tag: "digest",
+    // Unique tag per edition so a new 12h digest always alerts even when the previous one is unread.
+    tag: d.id ? `digest-${d.id}` : "digest",
   };
 }
 
@@ -220,4 +223,17 @@ export const MAX_PUSH_FAILURES = 5;
  */
 export function isSystemicFailure(permanent: number, attempted: number): boolean {
   return permanent >= 3 && permanent * 2 > attempted;
+}
+
+/**
+ * Push-service hosts where most subscriptions failed permanently in one run (e.g. every
+ * `web.push.apple.com` subscriber getting `400 BadWebPushTopic` while Android succeeds).
+ * Checking per host keeps a provider-specific bug from deleting every user on that OS.
+ */
+export function systemicHosts(attemptedByHost: ReadonlyMap<string, number>, failedByHost: ReadonlyMap<string, number>): Set<string> {
+  const bad = new Set<string>();
+  for (const [host, failed] of failedByHost) {
+    if (isSystemicFailure(failed, attemptedByHost.get(host) ?? 0)) bad.add(host);
+  }
+  return bad;
 }

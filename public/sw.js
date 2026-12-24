@@ -54,7 +54,9 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       icon: "/icons/icon-192.png",
       badge: "/icons/badge-96.png",
-      tag: data.tag || undefined,
+      // renotify: true guarantees sound/vibration/banner even if a previous notification with the
+      // same tag is still sitting unread in the tray (only passed with tag per W3C spec).
+      ...(data.tag ? { tag: data.tag, renotify: true } : {}),
       data: { url: data.url || "/" },
     }),
   );

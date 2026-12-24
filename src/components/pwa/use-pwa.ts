@@ -261,7 +261,12 @@ export function usePwa() {
         setTestState("Мэдэгдэл бүртгэгдээгүй байна.");
         return;
       }
-      const res = await sendTestPush(subscription.endpoint, auth);
+      let res = await sendTestPush(subscription.endpoint, auth);
+      if (!res.ok && res.error === "Мэдэгдэл бүртгэгдээгүй байна.") {
+        // Self-heal if the server dropped this row earlier while the browser kept the subscription.
+        const synced = await subscribePush(JSON.parse(JSON.stringify(subscription)));
+        if (synced.ok) res = await sendTestPush(subscription.endpoint, auth);
+      }
       setTestState(res.ok ? "sent" : (res.error ?? "Илгээж чадсангүй."));
     } catch {
       setTestState("Илгээж чадсангүй. Холболтоо шалгаад дахин оролдоно уу.");
