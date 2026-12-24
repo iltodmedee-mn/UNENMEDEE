@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { articlePayload, classifyPushFailure, clip, digestPayload, isAllowedPushEndpoint, ipAllowed, isSystemicFailure, MAX_PUSH_FAILURES, newsPayload, parseSubscribeRequest, PUSH_PER_IP_PER_HOUR, pushTopic, resetIpLimit, SubscriptionSchema } from "@/lib/push/core";
+import { articlePayload, classifyPushFailure, clip, digestPayload, isAllowedPushEndpoint, ipAllowed, isSystemicFailure, MAX_PUSH_FAILURES, newsPayload, parseSubscribeRequest, PUSH_PER_IP_PER_HOUR, pushTopic, resetIpLimit, SubscriptionSchema, systemicHosts } from "@/lib/push/core";
 
 /** A real P-256 public point: the keys are now checked to lie on the curve (audit S-6). */
 const VALID_P256DH = "BPe38kOyL4cN8Pnaf-62lVPknyC-N67sYFzhYzlsJe95AtVhV6QyPxF3hAQNkuF09ZNwAsJ7ynGxjWxxULF6nhM";
@@ -82,6 +82,9 @@ describe("push payloads", () => {
 
   it("builds digest and overflow notifications", () => {
     assert.equal(digestPayload({ title: "Төсөв", intro: "Товч", kind: "12h" }).url, "/digest");
+    assert.equal(digestPayload({ title: "Төсөв", intro: "Товч", kind: "12h" }).tag, "digest");
+    assert.equal(digestPayload({ id: 127, title: "Төсөв", intro: "Товч", kind: "12h" }).tag, "digest-127");
+    assert.equal(pushTopic(digestPayload({ id: 127, title: "Төсөв", intro: "Товч", kind: "12h" }).tag), "digest127");
   });
 
   it("sends one notification per run: the top story plus a count", () => {
@@ -90,6 +93,8 @@ describe("push payloads", () => {
     const many = newsPayload([article, { ...article, id: 8 }, { ...article, id: 9 }])!;
     assert.equal(many.url, "/article/tosov-2027");
     assert.match(many.body, /\+2 чухал мэдээ$/);
+    assert.equal(many.tag, "news-7");
+    assert.equal(pushTopic(many.tag), "news7");
   });
 
   it("normalizes Web Push Topic headers to alphanumeric only (Apple APNs rejects hyphens)", () => {
@@ -131,6 +136,20 @@ describe("push circuit breaker", () => {
     assert.equal(isSystemicFailure(1, 6), false); // one dead browser
     assert.equal(isSystemicFailure(2, 2), false); // too few to tell
     assert.equal(isSystemicFailure(3, 6), false);
+  });
+
+  it("protects a single push host when only that provider rejects our payload (e.g. Apple APNs)", () => {
+    const attempted = new Map([
+      ["web.push.apple.com", 7],
+      ["fcm.googleapis.com", 9],
+    ]);
+    const failed = new Map([
+      ["web.push.apple.com", 7],
+      ["fcm.googleapis.com", 1],
+    ]);
+    const bad = systemicHosts(attempted, failed);
+    assert.equal(bad.has("web.push.apple.com"), true);
+    assert.equal(bad.has("fcm.googleapis.com"), false);
   });
 });
 
