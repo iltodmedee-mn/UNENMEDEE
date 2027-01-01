@@ -110,4 +110,14 @@ describe("messenger webhook redelivery", () => {
     assert.equal(validSignature(raw, sig, "s3cret"), true);
     assert.equal(validSignature(raw, sig, "other"), false);
   });
+
+  it("drops stale webhook events outside the replay window while keeping fresh ones", () => {
+    const now = 1_767_225_600_000;
+    const fresh = { object: "page", entry: [{ time: now - 60_000, messaging: [{ timestamp: now - 60_000, sender: { id: "u" }, message: { text: "тойм", mid: "m.fresh" } }] }] };
+    const staleEntry = { object: "page", entry: [{ time: now - 20 * 60_000, messaging: [{ timestamp: now - 20 * 60_000, sender: { id: "u" }, message: { text: "тойм", mid: "m.old" } }] }] };
+    const staleSeconds = { object: "page", entry: [{ time: Math.floor((now - 20 * 60_000) / 1000), messaging: [{ sender: { id: "u" }, message: { text: "тойм", mid: "m.sec" } }] }] };
+    assert.equal(incoming(fresh, now).length, 1);
+    assert.equal(incoming(staleEntry, now).length, 0);
+    assert.equal(incoming(staleSeconds, now).length, 0);
+  });
 });

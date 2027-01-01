@@ -189,26 +189,28 @@ export async function publicFetchWithTls(
   throw new Error("Too many redirects");
 }
 
-const hostVerdicts = new Map<string, Promise<boolean>>();
+const HOST_VERDICT_TTL_MS = 5 * 60_000;
+const HOST_VERDICT_MAX = 2_000;
+const hostVerdicts = new Map<string, { expiresAt: number; promise: Promise<boolean> }>();
 
-/** Whether a host name resolves only to public addresses (cached per process for definitive verdicts). For the browser pass. */
-export function isPublicHost(hostname: string): Promise<boolean> {
+/** Whether a host name resolves only to public addresses (TTL-bounded cache to resist DNS rebinding and cap memory). For the browser pass. */
+export function isPublicHost(hostname: string, now = Date.now()): Promise<boolean> {
   const h = bare(hostname).toLowerCase();
   if (isBlockedHostLiteral(h)) return Promise.resolve(false);
   if (isIP(h)) return Promise.resolve(true);
-  let verdict = hostVerdicts.get(h);
-  if (!verdict) {
-    verdict = new Promise<boolean>((resolve) => {
-      publicLookup(h, { all: true }, (err) => {
-        if (!err) return resolve(true);
-        // Transient DNS errors (ETIMEDOUT, EAI_AGAIN, etc.) must not permanently blacklist a domain.
-        if (!(err instanceof PrivateDestinationError)) hostVerdicts.delete(h);
-        resolve(false);
-      });
+  const existing = hostVerdicts.get(h);
+  if (existing && now < existing.expiresAt) return existing.promise;
+  const promise = new Promise<boolean>((resolve) => {
+    publicLookup(h, { all: true }, (err) => {
+      if (!err) return resolve(true);
+      // Transient DNS errors (ETIMEDOUT, EAI_AGAIN, etc.) must not cache a refusal.
+      if (!(err instanceof PrivateDestinationError)) hostVerdicts.delete(h);
+      resolve(false);
     });
-    hostVerdicts.set(h, verdict);
-  }
-  return verdict;
+  });
+  hostVerdicts.set(h, { expiresAt: now + HOST_VERDICT_TTL_MS, promise });
+  if (hostVerdicts.size > HOST_VERDICT_MAX) hostVerdicts.delete(hostVerdicts.keys().next().value!);
+  return promise;
 }
 
 /**

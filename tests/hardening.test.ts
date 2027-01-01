@@ -133,11 +133,23 @@ describe("billed Gemini stays on Flash-Lite", () => {
 
 describe("web input hardening", () => {
   it("keeps generated-image URLs canonical so junk parameters cannot bypass the CDN", async () => {
-    const { canonicalImageQuery } = await import("@/lib/site");
+    const { canonicalImageQuery, canonicalRedirect } = await import("@/lib/site");
     assert.equal(canonicalImageQuery(new URL("https://iltodmedee.mn/ig-image?d=10"), ["d", "a"]), null);
     assert.equal(canonicalImageQuery(new URL("https://iltodmedee.mn/ig-image?d=10&x=1"), ["d", "a"]), "/ig-image?d=10");
     assert.equal(canonicalImageQuery(new URL("https://iltodmedee.mn/ig-image?d=10&d=11"), ["d", "a"]), "/ig-image?d=10");
     assert.equal(canonicalImageQuery(new URL(`https://iltodmedee.mn/story-image?p=${encodeURIComponent("/article/x-1")}`), ["p"]), null);
+    const r = canonicalRedirect("/ig-image?d=10");
+    assert.equal(r.status, 308);
+    assert.equal(r.headers.get("location"), "/ig-image?d=10");
+  });
+
+  it("enforces same-origin strictly without trusting x-forwarded-host or headerless requests", async () => {
+    const { sameOrigin } = await import("@/lib/same-origin");
+    assert.equal(sameOrigin(new Request("http://0.0.0.0:3000/api/react", { headers: { origin: "https://iltodmedee.mn" } })), true);
+    assert.equal(sameOrigin(new Request("http://0.0.0.0:3000/api/react", { headers: { origin: "https://evil.example", "x-forwarded-host": "evil.example" } })), false);
+    assert.equal(sameOrigin(new Request("http://0.0.0.0:3000/api/react", { headers: { "sec-fetch-site": "same-origin" } })), true);
+    assert.equal(sameOrigin(new Request("http://0.0.0.0:3000/api/react", { headers: { "sec-fetch-site": "cross-site" } })), false);
+    assert.equal(sameOrigin(new Request("http://0.0.0.0:3000/api/react")), false);
   });
 
   it("404s route ids that are not small positive integers", async () => {

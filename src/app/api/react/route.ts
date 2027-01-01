@@ -7,6 +7,7 @@ import { addReaction, COUNTS_CACHE_S, parseArticleId, parseReaction, reactionCou
 import { clientIp, failureLimiter } from "@/lib/rate-limit";
 import { readTextWithLimit } from "@/lib/read-body";
 import { sameOrigin } from "@/lib/same-origin";
+import { canonicalRedirect } from "@/lib/site";
 
 const isVisibleArticle = async (id: number) => {
   const [row] = await getDb()
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
   if (!id) return Response.json({ error: "bad request" }, { status: 400 });
   // Any other query (a cache-buster, "id=01") is a new CDN key that reads the database each time:
   // sent to the one cached URL instead (Nov 2026 audit S-7).
-  if (url.search !== `?id=${id}`) return Response.redirect(new URL(`${url.pathname}?id=${id}`, url), 308);
+  if (url.search !== `?id=${id}`) return canonicalRedirect(`${url.pathname}?id=${id}`);
   if (!hasDatabase()) return Response.json(emptyCounts());
   try {
     if (!(await isVisibleArticle(id))) return Response.json({ error: "not found" }, { status: 404, headers: { "cache-control": `public, max-age=60, s-maxage=${COUNTS_CACHE_S}` } });

@@ -1,6 +1,6 @@
 import { jpegResponse } from "@/lib/jpeg";
 import { quizCard } from "@/lib/og";
-import { canonicalImageQuery } from "@/lib/site";
+import { canonicalImageQuery, canonicalRedirect } from "@/lib/site";
 import { readWeeklyQuiz } from "@/lib/social/weekly-quiz-store";
 
 /** The answers card stays hidden until the evening after the quiz went out. */
@@ -15,7 +15,7 @@ const ANSWERS_AFTER_MS = 18 * 3_600_000;
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const canonical = canonicalImageQuery(url, ["w", "n"]);
-  if (canonical) return Response.redirect(new URL(canonical, url), 308);
+  if (canonical) return canonicalRedirect(canonical);
   const w = url.searchParams.get("w") ?? "";
   const n = url.searchParams.get("n") ?? "";
   const notFound = () => new Response("Not found", { status: 404 });
