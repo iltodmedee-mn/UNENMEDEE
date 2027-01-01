@@ -5,7 +5,7 @@ import { type FeedCard, hookCard } from "@/lib/og";
 import { formatShare, perPersonShare } from "@/lib/per-person";
 import { getArticleCard, getDigestById } from "@/lib/queries";
 import { hookWords } from "@/lib/social/hook";
-import { canonicalImageQuery } from "@/lib/site";
+import { canonicalImageQuery, canonicalRedirect } from "@/lib/site";
 import { topicFor } from "@/lib/topics";
 
 /** "11.06", the Ulaanbaatar day. */
@@ -67,7 +67,7 @@ export async function GET(request: Request) {
   const d = url.searchParams.get("d");
   if (d !== null && !/^[1-9]\d{0,8}$/.test(d)) return new Response("Not found", { status: 404 });
   const canonical = canonicalImageQuery(url, d !== null ? ["d"] : ["a"]);
-  if (canonical) return Response.redirect(new URL(canonical, url), 308);
+  if (canonical) return canonicalRedirect(canonical);
   const card = await cardFor(url.searchParams);
   if (!card) return new Response("Not found", { status: 404 });
   return jpegResponse(await hookCard(card));

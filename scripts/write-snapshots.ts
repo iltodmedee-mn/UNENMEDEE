@@ -31,7 +31,9 @@ async function main() {
     console.log(`::warning::cluster state not read, purging clusters anyway: ${errorLine(err)}`);
     return { changed: true, state: null as string | null, tags: ["clusters", "cluster-pages"] };
   });
-  const tags = [...changed, ...clusters.tags, ...also];
+  // Purge "feed" alongside snap-feed-all so /api/feed/all pagination never lags up to 3h behind "/".
+  const feedTags = changed.includes("snap-feed-all") ? ["feed"] : [];
+  const tags = [...new Set([...changed, ...feedTags, ...clusters.tags, ...also])];
   if (!tags.length) return console.log("🗂 nothing to purge.");
   const purged = await requestPurge(tags).catch((err: unknown) => {
     console.log(`::warning::cache purge failed: ${errorLine(err)}`);

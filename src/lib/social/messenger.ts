@@ -94,6 +94,8 @@ export type Channel = "messenger" | "instagram";
 /** Text messages and postbacks people sent to the page or its Instagram (echoes of our own replies skipped). */
 /** Meta batches up to ~1,000 events per POST; we answer at most this many per delivery. */
 export const MAX_REPLIES_PER_DELIVERY = 25;
+/** Ignore Meta webhook deliveries older (or newer) than 10 minutes to resist stale replay after container restarts. */
+export const WEBHOOK_MAX_AGE_MS = 10 * 60_000;
 
 export interface IncomingMessage {
   channel: Channel;
@@ -103,7 +105,13 @@ export interface IncomingMessage {
   mid?: string;
 }
 
-export function incoming(body: unknown): IncomingMessage[] {
+function isFreshTimestamp(ts: unknown, now: number): boolean {
+  if (typeof ts !== "number" || !Number.isFinite(ts) || ts <= 0) return true;
+  const ms = ts > 1e12 ? ts : ts * 1000;
+  return Math.abs(now - ms) <= WEBHOOK_MAX_AGE_MS;
+}
+
+export function incoming(body: unknown, now = Date.now()): IncomingMessage[] {
   const out: IncomingMessage[] = [];
   const entries = (body as { object?: string; entry?: unknown[] })?.entry;
   // "page" = Messenger (answered with the page token), "instagram" = Instagram DMs (Instagram token).
@@ -111,11 +119,15 @@ export function incoming(body: unknown): IncomingMessage[] {
   if ((object !== "page" && object !== "instagram") || !Array.isArray(entries)) return out;
   const channel: Channel = object === "page" ? "messenger" : "instagram";
   for (const entry of entries) {
-    for (const ev of ((entry as { messaging?: unknown[] }).messaging ?? []) as {
+    const e = entry as { time?: unknown; messaging?: unknown[] };
+    if (!isFreshTimestamp(e.time, now)) continue;
+    for (const ev of (e.messaging ?? []) as {
+      timestamp?: unknown;
       sender?: { id?: string };
       message?: { text?: string; is_echo?: boolean; mid?: string };
       postback?: { payload?: string };
     }[]) {
+      if (!isFreshTimestamp(ev.timestamp, now)) continue;
       const senderId = ev.sender?.id;
       if (!senderId || ev.message?.is_echo) continue;
       const mid = ev.message?.mid ? { mid: ev.message.mid } : {};

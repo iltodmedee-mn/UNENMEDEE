@@ -135,3 +135,12 @@ export function canonicalImageQuery(url: URL, keys: string[]): string | null {
   const query = clean.toString();
   return url.search.replace(/^\?/, "") === query ? null : `${url.pathname}${query ? `?${query}` : ""}`;
 }
+
+/**
+ * 308 redirect to a canonical relative path. Never resolve against `request.url` in standalone
+ * Docker mode (`HOSTNAME=0.0.0.0`), where `request.url` carries `0.0.0.0:3000`.
+ */
+export function canonicalRedirect(path: string): Response {
+  const location = path.startsWith("/") ? path : `/${path}`;
+  return new Response(null, { status: 308, headers: { location } });
+}

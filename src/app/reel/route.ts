@@ -2,7 +2,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 
 import { getDb, hasDatabase } from "@/db";
 import { videos } from "@/db/schema";
-import { canonicalImageQuery } from "@/lib/site";
+import { canonicalImageQuery, canonicalRedirect } from "@/lib/site";
 
 /**
  * GET /reel?v=<video id>: a generated video's MP4 (scripts/make-video.ts), for Instagram and
@@ -13,11 +13,11 @@ import { canonicalImageQuery } from "@/lib/site";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const canonical = canonicalImageQuery(url, ["v"]);
-  if (canonical) return Response.redirect(new URL(canonical, url), 308);
+  if (canonical) return canonicalRedirect(canonical);
   const v = url.searchParams.get("v") ?? "";
   if (!/^\d{1,9}$/.test(v) || !hasDatabase()) return new Response("Not found", { status: 404 });
   // One URL per video: "v=0001" was another CDN key, so each spelling read the 3 MB file again.
-  if (String(Number(v)) !== v) return Response.redirect(new URL(`/reel?v=${Number(v)}`, url), 308);
+  if (String(Number(v)) !== v) return canonicalRedirect(`/reel?v=${Number(v)}`);
   const [row] = await getDb()
     .select({ mp4: videos.mp4 })
     .from(videos)
